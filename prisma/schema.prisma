@@ -1,0 +1,89 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  role      String   @default("user")
+  avatar    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model TenderCategory {
+  id          String  @id @default(cuid())
+  name        String  @unique
+  description String?
+  icon        String?
+  color       String  @default("#6B7280")
+  tenders     Tender[]
+}
+
+model MonitoringSource {
+  id          String  @id @default(cuid())
+  name        String
+  url         String
+  type        String  @default("web")
+  isActive    Boolean @default(true)
+  lastSyncAt  DateTime?
+  tenders     Tender[]
+}
+
+model Tender {
+  id                String            @id @default(cuid())
+  reference         String            @unique
+  title             String
+  description       String?
+  organization      String?
+  category          TenderCategory?   @relation(fields: [categoryId], references: [id])
+  categoryId        String?
+  source            MonitoringSource? @relation(fields: [sourceId], references: [id])
+  sourceId          String?
+  status            String            @default("open")
+  region            String?
+  budget            String?
+  currency          String            @default("GNF")
+  publicationDate   DateTime?
+  deadlineDate      DateTime?
+  openingDate       DateTime?
+  requirements      String?
+  contactInfo       String?
+  documents         String?
+  isFavorite        Boolean           @default(false)
+  isRead            Boolean           @default(false)
+  aiScore           Float?
+  aiSummary         String?
+  aiRecommendation  String?
+  aiKeywords        String?
+  alerts            Alert[]
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+}
+
+model Alert {
+  id          String   @id @default(cuid())
+  title       String
+  message     String
+  type        String   @default("info")
+  isRead      Boolean  @default(false)
+  tender      Tender?  @relation(fields: [tenderId], references: [id])
+  tenderId    String?
+  createdAt   DateTime @default(now())
+}
+
+model AIAnalysis {
+  id          String   @id @default(cuid())
+  type        String
+  input       String
+  output      String
+  model       String   @default("glm-4")
+  duration    Int?
+  createdAt   DateTime @default(now())
+}

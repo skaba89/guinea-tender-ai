@@ -1,0 +1,154 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { db } from '@/lib/db';
+import ZAI from 'z-ai-web-dev-sdk';
+
+export async function POST(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const { tenderId, text } = body;
+
+    let analysisText = text || '';
+
+    if (tenderId) {
+      const tender = await db.tender.findUnique({
+        where: { id: tenderId },
+        include: {
+          category: true,
+          source: true,
+        },
+      });
+
+      if (!tender) {
+        return NextResponse.json(
+          { error: 'Tender not found' },
+          { status: 404 }
+        );
+      }
+
+      analysisText = [
+        `Titre: ${tender.title}`,
+        tender.description ? `Description: ${tender.description}` : '',
+        tender.organization ? `Organisation: ${tender.organization}` : '',
+        tender.category ? `Catégorie: ${tender.category.name}` : '',
+        tender.region ? `Région: ${tender.region}` : '',
+        tender.budget ? `Budget: ${tender.budget} ${tender.currency}` : '',
+        tender.requirements ? `Exigences: ${tender.requirements}` : '',
+        tender.deadlineDate
+          ? `Date limite: ${new Date(tender.deadlineDate).toLocaleDateString('fr-FR')}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n');
+    }
+
+    if (!analysisText) {
+      return NextResponse.json(
+        { error: 'Either tenderId or text is required' },
+        { status: 400 }
+      );
+    }
+
+    const startTime = Date.now();
+
+    const zai = await ZAI.create();
+
+    const prompt = `Tu es un expert en marchés publics en Guinée. Analyse l'appel d'offres suivant et fournis une évaluation structurée.
+
+Appel d'offres:
+${analysisText}
+
+Réponds au format JSON suivant (sans markdown, juste le JSON):
+{
+  "summary": "Résumé concis de l'appel d'offres en 2-3 phrases",
+  "score": 85,
+  "recommendation": "Recommandation: SOUMETTRE ou NE PAS SOUMETTRE ou À ÉVALUER",
+  "keywords": ["mot-clé1", "mot-clé2", "mot-clé3", "mot-clé4", "mot-clé5"],
+  "strengths": ["point fort 1", "point fort 2"],
+  "risks": ["risque 1", "risque 2"],
+  "budgetAnalysis": "Analyse du budget si mentionné"
+}
+
+Le score doit être entre 0 et 100, reflétant la pertinence et l'opportunité de l'appel d'offres.
+Les mots-clés doivent être pertinents pour la recherche et le classement.`;
+
+    const response = await zai.chat.completions.create({
+      model: 'glm-4',
+      messages: [
+        {
+          role: 'system',
+          content:
+            'Tu es un assistant expert en analyse de marchés publics en République de Guinée. Tu fournis des analyses détaillées et des recommandations stratégiques.',
+        },
+        { role: 'user', content: prompt },
+      ],
+      stream: false,
+    });
+
+    const duration = Date.now() - startTime;
+
+    let analysisResult: Record<string, unknown>;
+    try {
+      const content =
+        response.choices?.[0]?.message?.content || response.content || '';
+      const jsonMatch = content.match(/\{[\s\S]*\}/);
+      if (jsonMatch) {
+        analysisResult = JSON.parse(jsonMatch[0]);
+      } else {
+        analysisResult = {
+          summary: content.substring(0, 300),
+          score: 50,
+          recommendation: 'À ÉVALUER',
+          keywords: [],
+        };
+      }
+    } catch {
+      analysisResult = {
+        summary: 'Analyse non disponible',
+        score: 50,
+        recommendation: 'À ÉVALUER',
+        keywords: [],
+      };
+    }
+
+    await db.aIAnalysis.create({
+      data: {
+        type: tenderId ? 'tender_analysis' : 'text_analysis',
+        input: analysisText,
+        output: JSON.stringify(analysisResult),
+        model: 'glm-4',
+        duration,
+      },
+    });
+
+    if (tenderId) {
+      const score = typeof analysisResult.score === 'number' ? analysisResult.score : 50;
+      const summary = typeof analysisResult.summary === 'string' ? analysisResult.summary : '';
+      const recommendation =
+        typeof analysisResult.recommendation === 'string' ? analysisResult.recommendation : '';
+      const keywords = Array.isArray(analysisResult.keywords)
+        ? analysisResult.keywords.join(',')
+        : '';
+
+      await db.tender.update({
+        where: { id: tenderId },
+        data: {
+          aiScore: score,
+          aiSummary: summary,
+          aiRecommendation: recommendation,
+          aiKeywords: keywords,
+        },
+      });
+    }
+
+    return NextResponse.json({
+      analysis: analysisResult,
+      duration,
+    });
+  } catch (error) {
+    console.error('Error analyzing tender:', error);
+    return NextResponse.json(
+      { error: 'Failed to analyze tender' },
+      { status: 500 }
+    );
+  }
+}
