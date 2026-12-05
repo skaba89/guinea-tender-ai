@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import type { Tender } from '@prisma/client';
 import { db } from '@/lib/db';
 
 export async function POST() {
@@ -351,7 +352,7 @@ export async function POST() {
       },
     ];
 
-    const tenders = [];
+    const tenders: Tender[] = [];
     for (const data of tenderData) {
       const publicationDate = randomDate(oneMonthAgo, now);
       const deadlineDate = randomDate(now, threeMonthsLater);

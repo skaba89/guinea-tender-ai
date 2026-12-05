@@ -384,7 +384,7 @@ export function AnalyseView() {
                 try {
                   result = JSON.parse(analysis.output)
                   // Normalize score
-                  if (result.score && result.score <= 1) {
+                  if (result && result.score && result.score <= 1) {
                     result.score = Math.round(result.score * 100)
                   }
                 } catch { /* ignore */ }
