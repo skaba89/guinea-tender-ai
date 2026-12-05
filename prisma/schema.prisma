@@ -13,6 +13,7 @@ model User {
   name      String?
   role      String   @default("user")
   avatar    String?
+  memberships CompanyMembership[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -86,4 +87,25 @@ model AIAnalysis {
   model       String   @default("glm-4")
   duration    Int?
   createdAt   DateTime @default(now())
+}
+
+model Company {
+  id String @id @default(cuid())
+  legalName String
+  country String
+  profileJson String
+  memberships CompanyMembership[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model CompanyMembership {
+  companyId String
+  userId String
+  role String @default("member")
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  @@id([companyId, userId])
+  @@index([userId])
 }
