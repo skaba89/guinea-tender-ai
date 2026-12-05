@@ -1,0 +1,2 @@
+# Database logging
+Prisma query logging is disabled by default and in production. The development-only opt-in is PRISMA_DEBUG_QUERIES=true; enable only with synthetic data in an isolated environment. Never enable query logging for customer documents, tokens, bids or financial information. This change does not replace access control, log redaction or secure retention. No database or credentials are modified.
