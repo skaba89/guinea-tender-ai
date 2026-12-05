@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import ZAI from 'z-ai-web-dev-sdk';
 import { z } from 'zod';
+import { readBoundedJson, RequestBodyError } from '@/lib/bounded-json';
 import { parseAnalysis } from '@/lib/analysis-contract';
 
 const requestSchema = z.object({ tenderId: z.string().trim().min(1).max(200).optional(), text: z.string().trim().min(1).max(100000).optional() }).strict().refine(v => Boolean(v.tenderId) !== Boolean(v.text));
 
 export async function POST(request: NextRequest) {
   try {
-    const body = requestSchema.safeParse(await request.json().catch(() => null));
+    const body = requestSchema.safeParse(await readBoundedJson(request, 1024 * 1024));
     if (!body.success) return NextResponse.json({ error: 'Invalid analysis request' }, { status: 400 });
     const { tenderId, text } = body.data;
 
@@ -131,7 +132,8 @@ Les mots-clés doivent être pertinents pour la recherche et le classement.`;
       duration,
     });
   } catch (error) {
-    console.error('Error analyzing tender:', error);
+    if (error instanceof RequestBodyError) return NextResponse.json({ error: error.message }, { status: error.status });
+    console.error('Error analyzing tender');
     return NextResponse.json(
       { error: 'Failed to analyze tender' },
       { status: 500 }
