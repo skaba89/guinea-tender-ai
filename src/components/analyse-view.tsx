@@ -143,12 +143,7 @@ export function AnalyseView() {
       return data.analysis as AnalysisResult
     },
     onSuccess: (data) => {
-      // Normalize score to 0-100 range
-      const normalizedData = { ...data }
-      if (data.score && data.score <= 1) {
-        normalizedData.score = Math.round(data.score * 100)
-      }
-      setAnalysisResult(normalizedData)
+      setAnalysisResult(data)
       queryClient.invalidateQueries({ queryKey: ['analyses'] })
       queryClient.invalidateQueries({ queryKey: ['tenders'] })
       queryClient.invalidateQueries({ queryKey: ['stats'] })
