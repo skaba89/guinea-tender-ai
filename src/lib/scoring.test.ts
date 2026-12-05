@@ -1,3 +1,4 @@
+/// <reference types="bun-types" />
 import { test, expect } from 'bun:test';
 import { scoreOpportunity, weights, type Criterion, type Assessment } from './scoring';
 const full = (value:number) => Object.fromEntries(Object.keys(weights).map(k=>[k,{value,evidence:'fixture'}])) as Record<Criterion,Assessment>;
