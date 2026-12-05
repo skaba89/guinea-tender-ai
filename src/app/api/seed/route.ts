@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 
 export async function POST() {
+  // Destructive demo reset is explicitly opt-in and never available in production.
+  if (process.env.NODE_ENV !== 'development' || process.env.ALLOW_DEMO_SEED !== 'true') {
+    return NextResponse.json({ error: 'Not found' }, { status: 404 });
+  }
+
   try {
     // Delete existing data in reverse order of dependencies
     await db.alert.deleteMany();
