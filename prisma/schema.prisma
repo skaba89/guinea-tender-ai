@@ -13,6 +13,7 @@ model User {
   name      String?
   role      String   @default("user")
   avatar    String?
+  sessions AuthSession[]
   memberships CompanyMembership[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -108,4 +109,15 @@ model CompanyMembership {
   createdAt DateTime @default(now())
   @@id([companyId, userId])
   @@index([userId])
+}
+
+model AuthSession {
+  id String @id @default(cuid())
+  tokenDigest String @unique
+  userId String
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime @default(now())
+  @@index([userId, expiresAt])
 }
