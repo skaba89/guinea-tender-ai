@@ -1,3 +1,4 @@
+/// <reference types="bun-types" />
 import { describe, expect, test } from 'bun:test';
 import { parseAnalysis } from './analysis-contract';
 const valid = { summary: 'Résumé', score: 85, recommendation: 'À ÉVALUER', keywords: ['IT'] };
