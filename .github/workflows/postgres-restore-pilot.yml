@@ -41,7 +41,9 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/rls/pilot-knowledge-test.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/rls/pilot-bids.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/rls/pilot-bids-test.sql
-          pg_dump --format=custom --file="$RUNNER_TEMP/tender-fixture.dump" "$DATABASE_URL"
+          docker exec "${{ job.services.postgres.id }}" pg_dump --version
+          docker exec "${{ job.services.postgres.id }}" pg_dump -U tender_ci -d tender_ci --format=custom > "$RUNNER_TEMP/tender-fixture.dump"
+          test -s "$RUNNER_TEMP/tender-fixture.dump"
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE tender_restore'
-          pg_restore --exit-on-error --dbname="$RESTORE_URL" "$RUNNER_TEMP/tender-fixture.dump"
+          docker exec -i "${{ job.services.postgres.id }}" pg_restore --exit-on-error -U tender_ci -d tender_restore < "$RUNNER_TEMP/tender-fixture.dump"
           psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -f prisma/rls/restore-pilot-check.sql
