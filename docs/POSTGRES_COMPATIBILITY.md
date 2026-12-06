@@ -1,0 +1,2 @@
+# PostgreSQL compatibility gate
+The workflow derives a temporary PostgreSQL schema from the current Prisma model and applies it to a disposable PostgreSQL 16 service. The CI password is a synthetic fixture, not a production credential. This is a schema compatibility test, not a data migration, RLS qualification, backup or production deployment. The existing SQLite application and its quality workflow remain unchanged. Actual migration requires reconciled data import, rollback, scoped roles and isolation tests.
