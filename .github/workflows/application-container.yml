@@ -1,0 +1,24 @@
+name: Application container pilot
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f deploy/app/Dockerfile -t tender360-app:ci .
+      - run: |
+          docker run -d --name tender360-ci -p 127.0.0.1:3300:3000 --cap-drop ALL --security-opt no-new-privileges --memory 1g --cpus 2 -e DATABASE_URL=file:/tmp/nonexistent.db -e ENABLE_DAO_AI=false -e ENABLE_PILOT_LOGIN=false tender360-app:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3300/api/health; then break; fi
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:3300/api/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3300/api/ready)" = 503
+      - if: always()
+        run: docker logs tender360-ci || true; docker rm -f tender360-ci || true
