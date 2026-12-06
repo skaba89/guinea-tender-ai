@@ -97,6 +97,7 @@ model Company {
   legalName String
   country String
   profileJson String
+  knowledgeContent KnowledgeContent[]
   memberships CompanyMembership[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -140,4 +141,16 @@ model PasswordCredential {
   passwordHash String
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+}
+
+model KnowledgeContent {
+  id String @id @default(cuid())
+  companyId String
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  title String
+  text String
+  approved Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([companyId, approved])
 }
