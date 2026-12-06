@@ -1,0 +1,2 @@
+# Publisher snapshots
+Internal persistence of bounded raw publisher responses, deduplicated by source and SHA-256, with monotonic sightings. Explicit opt-in and verified publisher permission required, including retention and redistribution rights. No public API, live activation or source mapping in this PR. Storage retention limits and approved adapters must precede unattended collection. Current worker entrypoint remains unchanged. Test uses synthetic data only.

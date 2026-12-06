@@ -207,3 +207,16 @@ model BidDraft {
   updatedAt DateTime @updatedAt
   @@index([companyId, updatedAt])
 }
+
+model PublisherSnapshot {
+  id String @id @default(cuid())
+  sourceId String
+  sha256 String
+  sourceUrl String
+  kind String
+  body String
+  lastSeenAt DateTime
+  createdAt DateTime @default(now())
+  @@unique([sourceId, sha256])
+  @@index([sourceId, lastSeenAt])
+}
