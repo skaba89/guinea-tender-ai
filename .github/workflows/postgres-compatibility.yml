@@ -1,0 +1,42 @@
+name: PostgreSQL compatibility
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  postgres-schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: tender_ci
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: tender_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tender_ci -d tender_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://tender_ci:disposable_ci_only@localhost:5432/tender_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.4'
+      - run: bun install --frozen-lockfile
+      - name: Derive temporary PostgreSQL schema from current model
+        run: |
+          mkdir -p "$RUNNER_TEMP/tender-pg"
+          sed 's/provider = "sqlite"/provider = "postgresql"/' prisma/schema.prisma > "$RUNNER_TEMP/tender-pg/schema.prisma"
+          grep -q 'provider = "postgresql"' "$RUNNER_TEMP/tender-pg/schema.prisma"
+      - name: Validate and create isolated schema
+        run: |
+          bunx prisma validate --schema "$RUNNER_TEMP/tender-pg/schema.prisma"
+          bunx prisma db push --skip-generate --schema "$RUNNER_TEMP/tender-pg/schema.prisma"
