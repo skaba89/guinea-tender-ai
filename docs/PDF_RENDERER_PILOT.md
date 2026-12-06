@@ -1,0 +1,2 @@
+# PDF renderer pilot
+Offline conversion of trusted server-generated proposal HTML only. No public API or arbitrary HTML upload. URL fetching is denied; production additionally requires a dedicated non-root sandbox with no network, resource limits, pinned reviewed dependency lock and worker timeout. The CI fixture checks a real PDF with an independent reader; it does not yet test the complete application export or visual layout. The current ZIP API remains unchanged.
