@@ -4,7 +4,7 @@ function crc32(data:Buffer){let crc=0xffffffff;for(const byte of data){crc^=byte
 export function buildDraftPackage(files:readonly {name:string;content:Buffer}[]){
  if(!files.length||files.length>100)throw new Error('Invalid package size');
  const seen=new Set<string>(),local:Buffer[]=[],central:Buffer[]=[];let offset=0,total=0;
- const manifest=files.map(f=>{if(!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}$/.test(f.name)||f.name==='manifest.json'||seen.has(f.name.toLowerCase()))throw new Error('Invalid file name');seen.add(f.name.toLowerCase());total+=f.content.length;if(total>20*1024*1024)throw new Error('Package too large');return {name:f.name,sha256:createHash('sha256').update(f.content).digest('hex')}});
+ const manifest=files.map(f=>{if(!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,100}$/.test(f.name)||f.name.toLowerCase()==='manifest.json'||seen.has(f.name.toLowerCase()))throw new Error('Invalid file name');seen.add(f.name.toLowerCase());total+=f.content.length;if(total>20*1024*1024)throw new Error('Package too large');return {name:f.name,sha256:createHash('sha256').update(f.content).digest('hex')}});
  const entries=[...files,{name:'manifest.json',content:Buffer.from(JSON.stringify({status:'DRAFT',submissionAuthorized:false,requiresHumanReview:true,files:manifest},null,2))}];
  for(const f of entries){const name=Buffer.from(f.name),data=deflateRawSync(f.content),crc=crc32(f.content),h=Buffer.alloc(30),c=Buffer.alloc(46);
  h.writeUInt32LE(0x04034b50,0);h.writeUInt16LE(20,4);h.writeUInt16LE(8,8);h.writeUInt16LE(33,12);h.writeUInt32LE(crc,14);h.writeUInt32LE(data.length,18);h.writeUInt32LE(f.content.length,22);h.writeUInt16LE(name.length,26);
