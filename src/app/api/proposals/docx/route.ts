@@ -1,3 +1,4 @@
+import {reserveCompanyUsage} from '@/lib/usage-reservation';
 import {NextRequest,NextResponse} from 'next/server';
 import {db} from '@/lib/db';
 import {resolveRequestSession} from '@/lib/session-http';
@@ -13,6 +14,8 @@ export async function POST(request:NextRequest){
  const session=await resolveRequestSession(db,request);if(!session)return reply({error:'Unauthorized'},401);
  const parsed=proposalRequestSchema.safeParse(await readBoundedJson(request,512*1024));if(!parsed.success)return reply({error:'Invalid export request'},400);
  if(!await authorizeCompany(db,session.userId,parsed.data.companyId,'bid:write'))return reply({error:'Forbidden'},403);
+ const quota=await reserveCompanyUsage(db,parsed.data.companyId,'monthlyExports');
+ if(!quota.allowed)return reply({error:'Feature quota unavailable'},quota.reason==='quota_exhausted'?429:403);
  const draft=await compileCompanyProposal(db,parsed.data.companyId,parsed.data.requirements);
  return new NextResponse(new Uint8Array(renderProposalDocx('Dossier de candidature',draft)),{headers:{'Content-Type':'application/vnd.openxmlformats-officedocument.wordprocessingml.document','Content-Disposition':'attachment; filename="tender360-draft.docx"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
  }catch(e){if(e instanceof RequestBodyError)return reply({error:e.message},e.status);return reply({error:'Export unavailable'},500)}
