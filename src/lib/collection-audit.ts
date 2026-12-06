@@ -1,3 +1,4 @@
+import {validateCollectionResults} from './collection-result-contract';
 import type { PrismaClient } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { runCollection } from './collection-runner';
@@ -14,6 +15,7 @@ export async function runAuditedCollection(db:PrismaClient,sources:readonly Proc
  try{
  const run=await db.collectionRun.create({data:{status:'running',sourcesJson:JSON.stringify(sources)}});runId=run.id;
  const results=await runner(sources);
+ validateCollectionResults(sources,results);
  const status=results.every(r=>r.status==='collected')?'collected':results.some(r=>r.status==='collected')?'partial':'failed';
  await db.collectionRun.update({where:{id:run.id},data:{status,resultsJson:JSON.stringify(results),finishedAt:new Date()}});
  return {status,runId:run.id};
