@@ -1,0 +1,15 @@
+**
+!package.json
+!bun.lock
+!next.config.ts
+!tsconfig.json
+!postcss.config.mjs
+!postcss.config.js
+!eslint.config.mjs
+!components.json
+!src/
+!src/**
+!public/
+!public/**
+!prisma/
+!prisma/schema.prisma
