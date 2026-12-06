@@ -99,6 +99,8 @@ model Company {
   profileJson String
   knowledgeContent KnowledgeContent[]
   bidDrafts BidDraft[]
+  subscription CompanySubscription?
+  usage CompanyUsage[]
   memberships CompanyMembership[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -219,4 +221,22 @@ model PublisherSnapshot {
   createdAt DateTime @default(now())
   @@unique([sourceId, sha256])
   @@index([sourceId, lastSeenAt])
+}
+
+model CompanySubscription {
+  companyId String @id
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plan String
+  status String
+  validUntil DateTime
+  updatedAt DateTime @updatedAt
+}
+
+model CompanyUsage {
+  companyId String
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  month String
+  feature String
+  count Int @default(0)
+  @@id([companyId, month, feature])
 }
