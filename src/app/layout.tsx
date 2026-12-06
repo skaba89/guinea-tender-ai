@@ -14,13 +14,10 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "GuineaTender AI - Veille des Appels d'Offres en Guinée",
-  description: "Plateforme intelligente de veille et d'analyse des appels d'offres en République de Guinée. Propulsée par l'IA.",
-  keywords: ["Guinée", "appels d'offres", "marchés publics", "IA", "veille", "tenders", "GuineaTender"],
-  authors: [{ name: "GuineaTender AI" }],
-  icons: {
-    icon: "https://z-cdn.chatglm.cn/z-ai/static/logo.svg",
-  },
+  title: "Tender360 Africa — Intelligence des marchés publics",
+  description: "Plateforme intelligente de veille, d’analyse et de préparation des appels d’offres en Afrique.",
+  keywords: ["Guinée", "appels d'offres", "marchés publics", "IA", "veille", "tenders", "Tender360 Africa"],
+  authors: [{ name: "DSIG Consulting" }],
 };
 
 export default function RootLayout({

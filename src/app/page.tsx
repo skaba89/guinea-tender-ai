@@ -2,6 +2,7 @@
 
 import { SidebarProvider, SidebarInset, SidebarTrigger } from '@/components/ui/sidebar'
 import { AppSidebar } from '@/components/app-sidebar'
+import { Tender360Welcome } from '@/components/tender360-welcome'
 import { DashboardView } from '@/components/dashboard-view'
 import { VeilleView } from '@/components/veille-view'
 import { AnalyseView } from '@/components/analyse-view'
@@ -39,14 +40,14 @@ export default function Home() {
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-2 h-4" />
           <div className="flex items-center gap-2">
-            <config.icon className="h-4 w-4 text-emerald-600" />
+            <config.icon className="h-4 w-4 text-violet-600" />
             <h1 className="text-sm font-semibold">{config.title}</h1>
           </div>
         </header>
 
         {/* Main Content */}
         <main className="flex-1 p-4 md:p-6 overflow-auto">
-          {activeView === 'dashboard' && <DashboardView />}
+          {activeView === 'dashboard' && <div className="space-y-6"><Tender360Welcome /><DashboardView /></div>}
           {activeView === 'veille' && <VeilleView />}
           {activeView === 'analyse' && <AnalyseView />}
           {activeView === 'alertes' && <AlertesView />}
