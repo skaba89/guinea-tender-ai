@@ -1,0 +1,2 @@
+# Classification batch pilot
+Internal bounded batch of at most ten verified observations, using title and issuer only. Evidence citations revalidated independently, per-item failures isolated, demo data skipped. No automatic eligibility decisions. No database writes, scheduler, real provider qualification or quotas yet. Provider timeout, consent and cost controls must be qualified before unattended execution.
