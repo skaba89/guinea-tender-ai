@@ -1,0 +1,2 @@
+# DAO PDF pilot
+Extracts text per page from real PDF files and flags blank/no-text pages for OCR. This is not OCR: a scanned or mixed page may require additional visual inspection even when some text exists. No public upload route, no automatic AI transfer, no persistent document vault. Run only in an offline resource-limited worker with a hard process timeout; file/page/character limits do not bound decompression or memory. Full OCR, malware screening, authorized upload and DAO batching are separate gates.
