@@ -1,0 +1,26 @@
+services:
+  app:
+    build:
+      context: ../..
+      dockerfile: deploy/app/Dockerfile
+    ports:
+      - "127.0.0.1:3301:3000"
+    environment:
+      DATABASE_URL: file:/data/rec.db
+      ENABLE_DAO_AI: "false"
+      ENABLE_PILOT_LOGIN: "false"
+      ENABLE_PUBLISHER_COLLECTION: "false"
+      ALLOW_DEMO_SEED: "false"
+      ENABLE_LEGACY_ANALYSIS_DEMO: "false"
+    volumes:
+      - ./data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    cpus: 2
+    pids_limit: 128
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r=await fetch('http://127.0.0.1:3000/api/ready');if(!r.ok)process.exit(1)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
