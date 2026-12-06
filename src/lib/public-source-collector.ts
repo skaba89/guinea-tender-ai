@@ -5,7 +5,7 @@ export const procurementSources = {
 } as const;
 export type ProcurementSourceId=keyof typeof procurementSources;
 // Fixed publisher endpoints only. No user-controlled URL or redirects.
-export async function collectPublicSource(id:ProcurementSourceId,fetcher:typeof fetch=fetch){
+export async function collectPublicSource(id:ProcurementSourceId,fetcher:(url:string,init:RequestInit)=>Promise<Response>=fetch){
  if(!Object.hasOwn(procurementSources,id))throw new Error('Unapproved source');
  const source=procurementSources[id],controller=new AbortController();
  const timeout=setTimeout(()=>controller.abort(),15000);
