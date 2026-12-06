@@ -154,3 +154,17 @@ model KnowledgeContent {
   updatedAt DateTime @updatedAt
   @@index([companyId, approved])
 }
+
+model TenderObservationVersion {
+  id String @id @default(cuid())
+  identity String
+  fingerprint String
+  sourceId String
+  externalReference String
+  provenance String
+  payloadJson String
+  fetchedAt DateTime
+  createdAt DateTime @default(now())
+  @@unique([identity, fingerprint])
+  @@index([sourceId, externalReference, fetchedAt])
+}
