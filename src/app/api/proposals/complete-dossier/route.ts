@@ -1,3 +1,4 @@
+import {reserveCompanyUsage} from '@/lib/usage-reservation';
 import {NextRequest,NextResponse} from 'next/server';
 import {z} from 'zod';
 import {db} from '@/lib/db';
@@ -16,6 +17,8 @@ export async function POST(request:NextRequest){
  const parsed=schema.safeParse(await readBoundedJson(request,512*1024));if(!parsed.success)return reply({error:'Invalid dossier'},400);
  const {proposal,currency,lines}=parsed.data;
  if(!await authorizeCompany(db,session.userId,proposal.companyId,'bid:write'))return reply({error:'Forbidden'},403);
+ const quota=await reserveCompanyUsage(db,proposal.companyId,'monthlyExports');
+ if(!quota.allowed)return reply({error:'Feature quota unavailable'},quota.reason==='quota_exhausted'?429:403);
  const draft=await compileCompanyProposal(db,proposal.companyId,proposal.requirements);
  let zip:Buffer;try{zip=buildCompleteDossier(draft,currency,lines.map(l=>({...l,unitCostMinor:0})))}catch{return reply({error:'Invalid or oversized dossier'},400)}
  return new NextResponse(new Uint8Array(zip),{headers:{'Content-Type':'application/zip','Content-Disposition':'attachment; filename="tender360-office-draft.zip"','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
