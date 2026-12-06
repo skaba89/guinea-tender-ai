@@ -1,0 +1,2 @@
+# Company API
+GET /api/companies lists only memberships of a verified session. POST /api/companies requires a verified session and exact APP_ORIGIN match; owner identity is derived from the session, never the payload. JSON body is capped and validated. Responses are not cached. No public login is introduced; production remains blocked pending full authentication, RLS, rate limits and HTTP integration tests. Existing APIs are unchanged.
