@@ -175,3 +175,19 @@ model LoginAttempt {
   expiresAt DateTime
   @@index([expiresAt])
 }
+
+model CollectionLease {
+  id String @id
+  owner String
+  expiresAt DateTime
+}
+
+model CollectionRun {
+  id String @id @default(cuid())
+  status String
+  sourcesJson String
+  resultsJson String?
+  startedAt DateTime @default(now())
+  finishedAt DateTime?
+  @@index([startedAt])
+}
