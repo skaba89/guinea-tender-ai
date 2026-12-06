@@ -1,0 +1,2 @@
+# Persistent usage pilot
+Server-side subscription and monthly UTC quota counters. Serializable transaction and conditional increment; conflict errors fail closed and must be handled by caller, never interpreted as success. Counts attempts. No API is wired to this function yet; no billing or paid feature is enabled. PostgreSQL concurrency qualification, membership enforcement, idempotency keys, full RLS and trusted billing updates are required before rollout. Plan limits are provisional.
