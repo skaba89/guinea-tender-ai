@@ -1,5 +1,5 @@
 // Read-only preflight. Never prints configuration values or credentials.
-export function checkRecConfig(env:NodeJS.ProcessEnv){
+export function checkRecConfig(env:Readonly<Record<string,string|undefined>>){
  const checks:Record<string,boolean>={};
  let origin:URL|undefined;try{origin=new URL(env.APP_ORIGIN||'')}catch{}
  checks.httpsOrigin=!!origin&&origin.protocol==='https:'&&origin.origin===env.APP_ORIGIN&&!origin.username&&!origin.password;
