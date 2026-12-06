@@ -14,3 +14,5 @@ jobs:
       - run: docker build -f deploy/document-worker/Dockerfile -t tender360-document:ci .
       - run: |
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m --cpus 1 --pids-limit 64 --tmpfs /tmp:rw,noexec,nosuid,size=64m tender360-document:ci -c "import os; assert os.getuid()==10001; import weasyprint,pypdf; print('isolated worker smoke PASS')"
+      - run: |
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m --cpus 1 --pids-limit 64 --tmpfs /tmp:rw,noexec,nosuid,size=64m tender360-document:ci -c "from pathlib import Path; import subprocess; assert Path('/app/ocr-dao-page.py').is_file(); langs=subprocess.check_output(['tesseract','--list-langs'],text=True).splitlines(); assert 'fra' in langs and 'eng' in langs; subprocess.run(['python','/app/ocr-dao-page.py','--help'],check=True); print('OCR dependencies PASS')"
