@@ -6,7 +6,7 @@ import {
   Brain,
   Bell,
   Star,
-  FileText,
+  Radar,
 } from 'lucide-react'
 import {
   Sidebar,
@@ -52,12 +52,12 @@ export function AppSidebar() {
     <Sidebar>
       <SidebarHeader className="border-b border-border/50">
         <div className="flex items-center gap-2 px-2 py-1">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-600 text-white">
-            <FileText className="h-4 w-4" />
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-violet-600 text-white">
+            <Radar className="h-4 w-4" />
           </div>
           <div className="flex flex-col">
-            <span className="text-sm font-bold tracking-tight">GuineaTender</span>
-            <span className="text-[10px] text-emerald-600 font-medium">AI-Powered</span>
+            <span className="text-sm font-bold tracking-tight">Tender360 Africa</span>
+            <span className="text-[10px] text-violet-600 font-medium">Powered by DSIG</span>
           </div>
         </div>
       </SidebarHeader>
@@ -74,15 +74,15 @@ export function AppSidebar() {
                     tooltip={item.label}
                     className={
                       activeView === item.view
-                        ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 hover:text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 dark:hover:bg-emerald-900 dark:hover:text-emerald-200'
+                        ? 'bg-violet-50 text-violet-700 hover:bg-violet-100 hover:text-violet-800 dark:bg-violet-950 dark:text-violet-300 dark:hover:bg-violet-900 dark:hover:text-violet-200'
                         : ''
                     }
                   >
-                    <item.icon className={activeView === item.view ? 'text-emerald-600' : ''} />
+                    <item.icon className={activeView === item.view ? 'text-violet-600' : ''} />
                     <span>{item.label}</span>
                   </SidebarMenuButton>
                   {item.view === 'alertes' && unreadCount > 0 && (
-                    <SidebarMenuBadge className="bg-emerald-600 text-white">
+                    <SidebarMenuBadge className="bg-violet-600 text-white">
                       {unreadCount}
                     </SidebarMenuBadge>
                   )}
@@ -94,8 +94,8 @@ export function AppSidebar() {
       </SidebarContent>
       <SidebarFooter className="border-t border-border/50">
         <div className="px-2 py-1">
-          <p className="text-[10px] text-muted-foreground">GuineaTender AI v1.0</p>
-          <p className="text-[10px] text-muted-foreground">République de Guinée</p>
+          <p className="text-[10px] text-muted-foreground">Tender360 Africa</p>
+          <p className="text-[10px] text-muted-foreground">DSIG Consulting · Afrique</p>
         </div>
       </SidebarFooter>
       <SidebarRail />
