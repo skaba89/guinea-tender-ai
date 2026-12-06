@@ -1,0 +1,2 @@
+# Health and readiness
+GET /api/health is process liveness. GET /api/ready checks database connectivity and presence of the Company table, returning 503 on failure. Neither returns internal error details. Readiness is not a full migration, worker, AI provider or security admission check. Configure bounded DB connection/query timeouts and edge probe limits before deployment. No deployment performed.
