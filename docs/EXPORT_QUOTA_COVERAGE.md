@@ -1,0 +1,2 @@
+# Export quota coverage
+Extends the existing combined-dossier quota policy to native DOCX, financial XLSX and HTML ZIP endpoints. All require a valid subscription and reserve an attempt after session, company permission and request validation. Invalid monetary amounts discovered during generation still count as attempts. No billing or automatic payment. Offline internal workers are not public API exports and are not covered. Idempotency and concurrent PostgreSQL qualification remain mandatory before customer rollout.
