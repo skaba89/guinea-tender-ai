@@ -1,0 +1,2 @@
+# Reviewed feed import pilot
+Run only on a disposable migrated database with ENABLE_REVIEWED_FEED_IMPORT=true and a normalized JSON fixture (items array matching source-feed schema). This operator-only CLI validates and persists demo observations, reports a file hash and counts, and never promotes data into verified recommendations. It deliberately does not pretend to parse a real publisher response. Before a live adapter is enabled, verify legal access, obtain actual sample payloads, map fields and status, validate attribution and independently qualify data quality.
