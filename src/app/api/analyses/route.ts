@@ -1,7 +1,9 @@
+import {legacyAnalysisAllowed} from '@/lib/legacy-analysis-gate';
 import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 
 export async function GET() {
+  if(!legacyAnalysisAllowed())return NextResponse.json({error:'Legacy demo unavailable'},{status:503,headers:{'Cache-Control':'no-store'}});
   try {
     const analyses = await db.aIAnalysis.findMany({
       orderBy: { createdAt: 'desc' },
@@ -15,6 +17,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  if(!legacyAnalysisAllowed())return NextResponse.json({error:'Legacy demo unavailable'},{status:503,headers:{'Cache-Control':'no-store'}});
   try {
     const body = await request.json()
     const { type, input, output, model, duration } = body
