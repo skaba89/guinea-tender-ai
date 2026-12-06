@@ -1,0 +1,16 @@
+name: Document worker image pilot
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f deploy/document-worker/Dockerfile -t tender360-document:ci .
+      - run: |
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m --cpus 1 --pids-limit 64 --tmpfs /tmp:rw,noexec,nosuid,size=64m tender360-document:ci -c "import os; assert os.getuid()==10001; import weasyprint,pypdf; print('isolated worker smoke PASS')"
