@@ -38,3 +38,5 @@ jobs:
       - run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/rls/pilot-knowledge.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/rls/pilot-knowledge-test.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/rls/pilot-bids.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/rls/pilot-bids-test.sql
