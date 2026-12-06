@@ -4,7 +4,7 @@ import {db} from '@/lib/db';
 import {resolveRequestSession} from '@/lib/session-http';
 import {authorizeCompany} from '@/lib/company-authorization';
 import {readBoundedJson,RequestBodyError} from '@/lib/bounded-json';
-import {createBidDraft,listBidDrafts} from '@/lib/bid-repository';
+import {createBidDraft,listBidDrafts,NoticeUnavailableError} from '@/lib/bid-repository';
 const id=z.string().trim().min(1).max(200);
 const schema=z.object({companyId:id,title:z.string().trim().min(1).max(500),observationId:id}).strict();
 const reply=(body:unknown,status=200)=>NextResponse.json(body,{status,headers:{'Cache-Control':'no-store'}});
@@ -24,5 +24,5 @@ export async function POST(request:NextRequest){
  const notice=await db.tenderObservationVersion.findUnique({where:{id:parsed.data.observationId},select:{provenance:true}});
  if(notice?.provenance!=='verified_source')return reply({error:'Verified notice required'},400);
  return reply(await createBidDraft(db,session.userId,parsed.data),201);
- }catch(e){if(e instanceof RequestBodyError)return reply({error:e.message},e.status);return reply({error:'Unable to create draft'},500)}
+ }catch(e){if(e instanceof NoticeUnavailableError)return reply({error:'Notice not currently available'},409);if(e instanceof RequestBodyError)return reply({error:e.message},e.status);return reply({error:'Unable to create draft'},500)}
 }
