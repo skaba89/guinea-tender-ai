@@ -1,0 +1,2 @@
+# Structured feed adapter
+Normalizes an already received, authorized JSON feed. Source configuration and verified provenance must come from a trusted operator, never from the payload. This adapter does not fetch remote URLs, verify publisher identity, persist observations or claim live collection. Next: approve an actual publisher endpoint and access terms; implement bounded fetch with SSRF and redirect protection; retain versions, run history and deduplication. No fabricated live market data.
