@@ -1,3 +1,4 @@
+import {legacyAnalysisAllowed} from '@/lib/legacy-analysis-gate';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 import ZAI from 'z-ai-web-dev-sdk';
@@ -8,6 +9,7 @@ import { parseAnalysis } from '@/lib/analysis-contract';
 const requestSchema = z.object({ tenderId: z.string().trim().min(1).max(200).optional(), text: z.string().trim().min(1).max(100000).optional() }).strict().refine(v => Boolean(v.tenderId) !== Boolean(v.text));
 
 export async function POST(request: NextRequest) {
+  if(!legacyAnalysisAllowed())return NextResponse.json({error:'Legacy demo unavailable'},{status:503,headers:{'Cache-Control':'no-store'}});
   try {
     const body = requestSchema.safeParse(await readBoundedJson(request, 1024 * 1024));
     if (!body.success) return NextResponse.json({ error: 'Invalid analysis request' }, { status: 400 });
