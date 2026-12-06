@@ -1,0 +1,8 @@
+'use client';
+import {useEffect,useState} from 'react';
+type Usage={month:string;active:boolean;plan:string|null;status:string;validUntil:string|null;features:{feature:string;used:number;limit:number;remaining:number}[]};
+export function CompanyUsagePanel({companyId}:{companyId:string}){
+ const [usage,setUsage]=useState<Usage|null>(null),[error,setError]=useState(false);
+ useEffect(()=>{const abort=new AbortController();fetch('/api/companies/usage?companyId='+encodeURIComponent(companyId),{cache:'no-store',signal:abort.signal}).then(async r=>{if(!r.ok)throw Error();const data:Usage=await r.json();if(!abort.signal.aborted)setUsage(data)}).catch(()=>{if(!abort.signal.aborted)setError(true)});return()=>abort.abort()},[companyId]);
+ return <section className="rounded-xl border p-5 space-y-3" aria-label="Abonnement et consommation"><h2 className="font-semibold text-lg">Abonnement et consommation</h2>{error?<p role="alert">Consommation indisponible.</p>:!usage?<p role="status">Chargement…</p>:<><p>{usage.plan||'Aucun abonnement'} · {usage.active?'Actif':'Inactif'} · {usage.month} UTC</p>{usage.validUntil&&<p className="text-sm">Expiration : {new Date(usage.validUntil).toLocaleDateString('fr-FR',{timeZone:'UTC'})}</p>}<div className="grid gap-3 sm:grid-cols-2">{usage.features.map(f=><div key={f.feature} className="rounded-lg border p-3"><p>{f.feature==='monthlyAiRuns'?'Analyses IA':'Exports documentaires'}</p><strong>{f.used} / {f.limit}</strong><progress className="w-full" aria-label="Quota consommé" max={Math.max(1,f.limit)} value={Math.min(f.used,Math.max(1,f.limit))}/><p className="text-sm">{f.remaining} restant(s)</p></div>)}</div></>}</section>
+}
