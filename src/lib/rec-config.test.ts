@@ -1,0 +1,5 @@
+/// <reference types="bun-types" />
+import {test,expect} from 'bun:test';
+import {checkRecConfig} from '../../scripts/check-rec-config';
+test('REC preflight fails closed and never authorizes production',()=>{expect(checkRecConfig({}).configurationReady).toBe(false);const result=checkRecConfig({APP_ORIGIN:'https://rec.example.invalid',DATABASE_URL:'file:isolated.db',MFA_ENCRYPTION_KEY_HEX:'a'.repeat(64),LOGIN_RATE_KEY_HEX:'b'.repeat(64)});expect(result.configurationReady).toBe(true);expect(result.productionAuthorized).toBe(false);expect(result.operationalAdmissionVerified).toBe(false)});
+test('rejects shared keys, insecure origin and enabled collection',()=>{const result=checkRecConfig({APP_ORIGIN:'http://rec.example.invalid',MFA_ENCRYPTION_KEY_HEX:'a'.repeat(64),LOGIN_RATE_KEY_HEX:'A'.repeat(64),ENABLE_PUBLISHER_COLLECTION:'true'});expect(result.checks.distinctKeys).toBe(false);expect(result.checks.httpsOrigin).toBe(false);expect(result.checks.publisherCollectionDisabled).toBe(false)});
