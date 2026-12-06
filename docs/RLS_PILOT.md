@@ -1,0 +1,2 @@
+# RLS pilot
+Tests a single company-owned table using a non-owner non-login role and transaction-local scope. It is not complete RLS, nor a runtime migration. The application must derive company context from authenticated membership, set it transaction-locally, prevent arbitrary SQL and use a restricted connection role. A role able to set the context itself is not a trusted end-user boundary. Expand to all private tables and test membership revocation, pooled reuse, updates/deletes and backup/restore before production.
