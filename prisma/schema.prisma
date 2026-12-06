@@ -168,3 +168,10 @@ model TenderObservationVersion {
   @@unique([identity, fingerprint])
   @@index([sourceId, externalReference, fetchedAt])
 }
+
+model LoginAttempt {
+  id String @id
+  count Int @default(0)
+  expiresAt DateTime
+  @@index([expiresAt])
+}
