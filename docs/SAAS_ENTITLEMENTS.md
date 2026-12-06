@@ -1,0 +1,2 @@
+# Proposed SaaS entitlement policy
+Starter, Business and Enterprise plans have illustrative quotas, not agreed commercial prices. Entitlement calculation is a pure policy only. Subscription state must originate from a trusted billing service, usage reservations must be atomic, and quota windows must be explicitly defined before exposing paid features. No payment provider, invoice, or money collection is enabled.
