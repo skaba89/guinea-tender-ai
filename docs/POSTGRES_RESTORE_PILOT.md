@@ -1,0 +1,2 @@
+# PostgreSQL restore pilot
+CI creates a disposable PostgreSQL schema from current Prisma schema, inserts synthetic RLS fixtures, creates a custom pg_dump and restores into a separate database on the same disposable instance. Verifies row counts and restored RLS behavior. Roles already exist on that instance; this does not prove cross-instance role restoration. No real data, encrypted offsite backup, RPO/RTO certification, production migration or deployment. Do not reuse these CI credentials outside the disposable service.

@@ -1,0 +1,49 @@
+name: PostgreSQL restore pilot
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: tender_ci
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: tender_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tender_ci -d tender_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://tender_ci:disposable_ci_only@localhost:5432/tender_ci
+      RESTORE_URL: postgresql://tender_ci:disposable_ci_only@localhost:5432/tender_restore
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.4'
+      - run: bun install --frozen-lockfile
+      - run: |
+          mkdir -p "$RUNNER_TEMP/tender-pg"
+          sed 's/provider = "sqlite"/provider = "postgresql"/' prisma/schema.prisma > "$RUNNER_TEMP/tender-pg/schema.prisma"
+          bunx prisma db push --skip-generate --schema "$RUNNER_TEMP/tender-pg/schema.prisma"
+      - run: |
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/rls/pilot-knowledge.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/rls/pilot-knowledge-test.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/rls/pilot-bids.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/rls/pilot-bids-test.sql
+          docker exec "${{ job.services.postgres.id }}" pg_dump --version
+          docker exec "${{ job.services.postgres.id }}" pg_dump -U tender_ci -d tender_ci --format=custom > "$RUNNER_TEMP/tender-fixture.dump"
+          test -s "$RUNNER_TEMP/tender-fixture.dump"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE DATABASE tender_restore'
+          docker exec -i "${{ job.services.postgres.id }}" pg_restore --exit-on-error -U tender_ci -d tender_restore < "$RUNNER_TEMP/tender-fixture.dump"
+          psql "$RESTORE_URL" -v ON_ERROR_STOP=1 -f prisma/rls/restore-pilot-check.sql
