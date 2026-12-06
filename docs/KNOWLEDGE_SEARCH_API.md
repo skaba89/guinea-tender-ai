@@ -1,0 +1,2 @@
+# Company knowledge search
+Authenticated POST /api/knowledge/search with companyId, query and optional limit. Uses approved company-owned content only. Results return excerpts and identifiers, not a generated answer. Existing bounded lexical search scans at most 500 entries; vector retrieval, pagination, document upload and approval workflow are separate tasks. No provider calls or external transfer.
