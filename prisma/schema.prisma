@@ -98,6 +98,7 @@ model Company {
   country String
   profileJson String
   knowledgeContent KnowledgeContent[]
+  bidDrafts BidDraft[]
   memberships CompanyMembership[]
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -156,6 +157,7 @@ model KnowledgeContent {
 }
 
 model TenderObservationVersion {
+  bidDrafts BidDraft[]
   id String @id @default(cuid())
   identity String
   fingerprint String
@@ -190,4 +192,18 @@ model CollectionRun {
   startedAt DateTime @default(now())
   finishedAt DateTime?
   @@index([startedAt])
+}
+
+model BidDraft {
+  id String @id @default(cuid())
+  companyId String
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  observationId String
+  observation TenderObservationVersion @relation(fields: [observationId], references: [id], onDelete: Restrict)
+  title String
+  stage String @default("drafting")
+  createdBy String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([companyId, updatedAt])
 }
