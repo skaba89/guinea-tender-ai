@@ -1,0 +1,2 @@
+# Unified DAO processing
+Runs the existing extractor, then OCR on a bounded number of no-text pages. Retains page numbers, original digest and unresolved pages. No-text detection does not detect all mixed image/text pages. No upload API, AI provider calls or automatic completeness claims. Run only inside isolated worker with no network, resource limits and a hard external timeout. The source must be immutable during processing.
