@@ -1,0 +1,2 @@
+# Legacy analysis isolation
+The global analysis history and unscoped analysis endpoints are disabled outside an explicit development-only demo. This intentionally disables the legacy analysis view in production; the authenticated DAO extraction endpoint remains separate. Never send real customer information to the demo. Other legacy global routes still require review. No database rows are deleted. The next step is a tenant-owned analysis repository with retention, permissions, quotas and provider consent.
