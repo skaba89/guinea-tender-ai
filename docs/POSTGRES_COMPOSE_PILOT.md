@@ -1,0 +1,2 @@
+# PostgreSQL compose pilot
+Disposable CI only. Private database network, loopback application port 3302, persistent named volume, explicit password. CI checks connectivity and fail-closed readiness before schema initialization. It deliberately does not initialize or migrate a database. The elevated database role is not acceptable for customer deployments. Do not use this template on a public server before least privilege, migration and TLS qualification. Use only URL-safe disposable passwords in this pilot.
