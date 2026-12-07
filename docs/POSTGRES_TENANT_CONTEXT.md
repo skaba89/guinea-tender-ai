@@ -1,0 +1,2 @@
+# Tenant context pilot
+Internal PostgreSQL-only transaction helper. A verified user identity and membership permission are required before setting transaction-local tenant context using a bound parameter. All subsequent operations must use the provided transaction client. Not wired to public routes. Requires an actual non-owner runtime role, appropriate membership grants and complete RLS; the helper does not establish those by itself. Never allow arbitrary SQL or caller-controlled callbacks from HTTP. Integration and pooled-connection tests remain mandatory.
