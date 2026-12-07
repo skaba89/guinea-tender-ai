@@ -1,0 +1,2 @@
+# Build stability
+Use Node 22 from the official Debian image for Next compilation; retain Bun 1.3.4 for locked dependency installation and existing runtime. This addresses recurring Bun crashes during Next build shutdown. Both SQLite and PostgreSQL images must pass the existing smoke suites. No test suppression. Node image tag is not yet digest-pinned; production supply-chain qualification remains required.
