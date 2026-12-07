@@ -17,7 +17,7 @@ export async function collectPublicSource(id:ProcurementSourceId,fetcher:(url:st
  const reader=response.body.getReader(),chunks:Uint8Array[]=[];let total=0;
  try{while(true){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>2*1024*1024){await reader.cancel();throw new Error('Publisher response exceeds limit')}chunks.push(value)}}finally{reader.releaseLock()}
  const bytes=Buffer.concat(chunks);
- const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+ const text=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
  return {sourceId:id,sourceUrl:source.url,fetchedAt:new Date().toISOString(),sha256:createHash('sha256').update(bytes).digest('hex'),kind:source.kind,text};
  }finally{clearTimeout(timeout)}
 }
