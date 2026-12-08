@@ -7,6 +7,7 @@ import {authorizeCompany} from '@/lib/company-authorization';
 import {readBoundedJson,RequestBodyError} from '@/lib/bounded-json';
 import {proposalRequestSchema} from '@/lib/proposal-request';
 import {compileCompanyProposal} from '@/lib/knowledge-repository';
+import {calculateQuotation} from '@/lib/quotation';
 import {buildCompleteDossier} from '@/lib/complete-dossier';
 const schema=z.object({proposal:proposalRequestSchema,currency:z.string().regex(/^[A-Z]{3}$/),lines:z.array(z.object({id:z.string().trim().min(1).max(200),quantity:z.number().int().positive(),unitPriceMinor:z.number().int().nonnegative()}).strict()).min(1).max(300)}).strict();
 const reply=(body:unknown,status:number)=>NextResponse.json(body,{status,headers:{'Cache-Control':'no-store'}});
@@ -17,6 +18,7 @@ export async function POST(request:NextRequest){
  const parsed=schema.safeParse(await readBoundedJson(request,512*1024));if(!parsed.success)return reply({error:'Invalid dossier'},400);
  const {proposal,currency,lines}=parsed.data;
  if(!await authorizeCompany(db,session.userId,proposal.companyId,'bid:write'))return reply({error:'Forbidden'},403);
+ try{calculateQuotation(currency,lines.map(l=>({...l,unitCostMinor:0})))}catch{return reply({error:'Invalid quotation'},400)}
  const quota=await reserveCompanyUsage(db,proposal.companyId,'monthlyExports');
  if(!quota.allowed)return reply({error:'Feature quota unavailable'},quota.reason==='quota_exhausted'?429:403);
  const draft=await compileCompanyProposal(db,proposal.companyId,proposal.requirements);
