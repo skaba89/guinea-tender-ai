@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 import {test,expect} from 'bun:test';
 import {createHash} from 'node:crypto';
-import {reviewPublisherSnapshot} from './source-review';
+import {reviewPublisherSnapshot,assessPublisherFreshness} from './source-review';
 import {procurementSources} from './public-source-collector';
 test('review does not promote raw source evidence',()=>{
  const text='{"items":[]}',input={sourceId:'world-bank' as const,sourceUrl:procurementSources['world-bank'].url,kind:'json',text,sha256:createHash('sha256').update(text).digest('hex'),fetchedAt:'2026-12-07T10:00:00Z'};
@@ -20,4 +20,14 @@ test('rejects mismatched publisher metadata, empty evidence and invalid timestam
  expect(()=>reviewPublisherSnapshot({...input,text:'',sha256:createHash('sha256').update('').digest('hex')})).toThrow();
  const oversized='x'.repeat(2*1024*1024+1);
  expect(()=>reviewPublisherSnapshot({...input,text:oversized,sha256:createHash('sha256').update(oversized).digest('hex')})).toThrow();
+});
+
+test('classifies freshness without permitting publication',()=>{
+ const text='{"items":[]}';const input={sourceId:'world-bank' as const,sourceUrl:procurementSources['world-bank'].url,kind:'json',text,sha256:createHash('sha256').update(text).digest('hex'),fetchedAt:'2026-12-07T10:00:00Z'};
+ const t=Date.parse(input.fetchedAt);
+ expect(assessPublisherFreshness(input,t+1000,1000).freshness).toBe('fresh');
+ expect(assessPublisherFreshness(input,t+1001,1000).freshness).toBe('stale');
+ expect(assessPublisherFreshness(input,t-1,1000).freshness).toBe('future');
+ expect(assessPublisherFreshness(input,t,1000).publishingAuthorized).toBe(false);
+ expect(()=>assessPublisherFreshness(input,t,0)).toThrow();
 });
