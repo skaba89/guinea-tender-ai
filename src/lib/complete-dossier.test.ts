@@ -10,6 +10,7 @@ test('combined archive contains native Office files and correct manifest hashes'
  const entries=new Map<string,Buffer>();let p=0;
  while(zip.readUInt32LE(p)===0x04034b50){const n=zip.readUInt16LE(p+26),size=zip.readUInt32LE(p+18);entries.set(zip.subarray(p+30,p+30+n).toString(),inflateRawSync(zip.subarray(p+30+n,p+30+n+size)));p+=30+n+size}
  expect(entries.get('proposal.docx')?.readUInt32LE(0)).toBe(0x04034b50);expect(entries.get('financial.xlsx')?.readUInt32LE(0)).toBe(0x04034b50);
- const manifest=JSON.parse(entries.get('manifest.json')!.toString());expect(manifest.submissionAuthorized).toBe(false);expect(manifest.files.length).toBe(3);
+ const manifest=JSON.parse(entries.get('manifest.json')!.toString());expect(manifest.submissionAuthorized).toBe(false);expect(manifest.files.length).toBe(4);
+ const readiness=JSON.parse(entries.get('readiness.json')!.toString());expect(readiness.submissionAuthorized).toBe(false);expect(readiness.requirements).toEqual([{id:'R',title:'Experience',status:'drafted',referenceIds:['E'],missingReferenceIds:[]}]);
  for(const f of manifest.files)expect(createHash('sha256').update(entries.get(f.name)!).digest('hex')).toBe(f.sha256);
 });
