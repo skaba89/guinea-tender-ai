@@ -13,11 +13,12 @@ import type {QuoteLine} from '../src/lib/quotation';
 export async function buildPdfDossier(draft:ReturnType<typeof compileProposalDraft>,currency:string,lines:readonly QuoteLine[]){
  const dir=await mkdtemp(join(tmpdir(),'t360-pdf-'));
  try{
+ const readiness={status:'DRAFT',submissionAuthorized:false,requiresHumanReview:true,requirements:draft.sections.map(s=>({id:s.id,title:s.title,status:s.status,referenceIds:s.citations.map(c=>c.id),missingReferenceIds:s.missing}))};
  const title='Dossier de candidature — brouillon',html=renderProposalDocument(title,draft);
  const source=join(dir,'proposal.html'),target=join(dir,'proposal.pdf');
  await writeFile(source,html,{mode:0o600,flag:'wx'});
  await promisify(execFile)('python3',['scripts/render-proposal-pdf.py',source,target],{timeout:45000,maxBuffer:65536});
  const pdf=await readFile(target);if(!pdf.subarray(0,5).equals(Buffer.from('%PDF-'))||pdf.length>10*1024*1024)throw Error('Invalid PDF');
- return buildDraftPackage([{name:'proposal.pdf',content:pdf},{name:'proposal.docx',content:renderProposalDocx(title,draft)},{name:'financial.xlsx',content:renderFinancialXlsx(currency,lines)},{name:'proposal.html',content:Buffer.from(html)}]);
+ return buildDraftPackage([{name:'proposal.pdf',content:pdf},{name:'proposal.docx',content:renderProposalDocx(title,draft)},{name:'financial.xlsx',content:renderFinancialXlsx(currency,lines)},{name:'proposal.html',content:Buffer.from(html)},{name:'readiness.json',content:Buffer.from(JSON.stringify(readiness,null,2))}]);
  }finally{await rm(dir,{recursive:true,force:true})}
 }
