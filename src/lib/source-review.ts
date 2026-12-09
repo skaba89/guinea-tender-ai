@@ -6,3 +6,11 @@ export function reviewPublisherSnapshot(input:{sourceId:ProcurementSourceId;sour
  if(config.url!==input.sourceUrl||config.kind!==input.kind||!bytes.length||bytes.length>2*1024*1024||!Number.isFinite(Date.parse(input.fetchedAt))||createHash('sha256').update(bytes).digest('hex')!==input.sha256)throw Error('Invalid source evidence');
  return {sourceId:input.sourceId,sha256:input.sha256,fetchedAt:input.fetchedAt,bytes:bytes.length,requiresHumanReview:true as const,publishingAuthorized:false as const};
 }
+
+// Deterministic assessment for reviewers; never authorizes publication.
+export function assessPublisherFreshness(input:Parameters<typeof reviewPublisherSnapshot>[0],nowMs:number,maxAgeMs:number){
+ const reviewed=reviewPublisherSnapshot(input);
+ if(!Number.isSafeInteger(nowMs)||nowMs<0||!Number.isSafeInteger(maxAgeMs)||maxAgeMs<=0)throw Error('Invalid freshness policy');
+ const ageMs=nowMs-Date.parse(reviewed.fetchedAt);
+ return {...reviewed,ageMs,freshness:ageMs<0?'future' as const:ageMs>maxAgeMs?'stale' as const:'fresh' as const};
+}
