@@ -16,6 +16,11 @@ const ocrSchema = z.object({
   })).min(1).max(50),
   warnings: z.array(z.string().max(100)).max(100).default([]),
 });
+type DaoOcrPage = Omit<z.infer<typeof ocrSchema>['pages'][number], 'number' | 'confidence'> & {
+  page: number;
+  confidence: number | null;
+};
+type ReviewReason = 'gateway_warning' | 'text_missing' | 'ocr_confidence_missing' | 'ocr_confidence_low';
 
 export class DaoOcrError extends Error {
   constructor(readonly status: 413 | 422 | 429 | 502 | 503, message: string) {
@@ -97,11 +102,11 @@ export function interpretDaoOcr(payload: unknown) {
     }
   }
 
-  const pages = [];
-  const unresolvedPages = [];
+  const pages: DaoOcrPage[] = [];
+  const unresolvedPages: (DaoOcrPage & { reason: ReviewReason })[] = [];
   for (const page of ordered) {
     const output = { page: page.number, text: page.text, method: page.method, confidence: page.confidence ?? null };
-    let reason: string | null = null;
+    let reason: ReviewReason | null = null;
     if (documentWarning || warnedPages.has(page.number)) reason = 'gateway_warning';
     else if (!page.text.trim()) reason = 'text_missing';
     else if (page.method !== 'text_layer') {
