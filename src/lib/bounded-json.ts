@@ -1,7 +1,7 @@
 export class RequestBodyError extends Error {
   constructor(public readonly status:400|413|415,message:string){super(message)}
 }
-export async function readBoundedJson(request:Request,maxBytes=65536):Promise<unknown>{
+export async function readBoundedJson(request:Request|Response,maxBytes=65536):Promise<unknown>{
   if(!Number.isSafeInteger(maxBytes)||maxBytes<1) throw new Error('Invalid limit');
   if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json') throw new RequestBodyError(415,'Expected JSON');
   const declared=request.headers.get('content-length');
