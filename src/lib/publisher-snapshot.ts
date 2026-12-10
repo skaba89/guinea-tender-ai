@@ -1,6 +1,6 @@
 import type {PrismaClient} from '@prisma/client';
 import {collectPublicSource,type ProcurementSourceId} from './public-source-collector';
-import {reviewPublisherSnapshot} from './source-review';
+import {reviewPublisherSnapshot,assessPublisherFreshness} from './source-review';
 import {runCollection} from './collection-runner';
 import {runAuditedCollection} from './collection-audit';
 type Snapshot=Awaited<ReturnType<typeof collectPublicSource>>;
@@ -14,5 +14,5 @@ export async function persistPublisherSnapshot(db:PrismaClient,snapshot:Snapshot
 // Explicit opt-in; raw snapshots remain internal, never promoted to verified notices.
 export async function collectWithSnapshots(db:PrismaClient,sources:readonly ProcurementSourceId[],collect=collectPublicSource){
  if(process.env.ENABLE_PUBLISHER_SNAPSHOT_STORAGE!=='true')throw Error('Snapshot storage disabled');
- return runAuditedCollection(db,sources,ids=>runCollection(ids,async id=>{const snapshot=await collect(id);if(snapshot.sourceId!==id)throw Error('Unexpected collector source');await persistPublisherSnapshot(db,snapshot);return snapshot}));
+ return runAuditedCollection(db,sources,ids=>runCollection(ids,async id=>{const snapshot=await collect(id);if(snapshot.sourceId!==id)throw Error('Unexpected collector source');if(assessPublisherFreshness(snapshot,Date.now(),86400000).freshness!=='fresh')throw Error('Stale or future collector snapshot');await persistPublisherSnapshot(db,snapshot);return snapshot}));
 }
