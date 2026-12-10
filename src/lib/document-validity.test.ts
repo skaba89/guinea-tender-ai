@@ -12,3 +12,5 @@ test('expiry boundary and unknown expiry remain explicit',()=>{
  expect(()=>assessDocumentValidity(doc,'2026-02-30')).toThrow();
  expect(()=>assessDocumentValidity({...doc,expiresOn:'2025-12-31'},'2026-12-09')).toThrow();
 });
+
+test('warning thresholds and leap day validation',()=>{const d={issuedOn:'2024-02-29',expiresOn:'2026-12-31'};expect(assessDocumentValidity(d,'2026-12-01',30).status).toBe('expiring');expect(assessDocumentValidity(d,'2026-12-01',29).status).toBe('valid');expect(()=>assessDocumentValidity({...d,issuedOn:'2025-02-29'},'2026-12-01')).toThrow();});
