@@ -6,3 +6,5 @@ test('only open verified future deadlines inside horizon are returned',()=>{
  const result=previewDeadlineAlerts([{id:'a',observation:o},{id:'b',observation:{...o,status:'cancelled'}},{id:'c',observation:{...o,provenance:'demo'}},{id:'d',observation:{...o,deadlineAt:now.toISOString()}}],now);
  expect(result.alerts.map(x=>x.observationId)).toEqual(['a']);expect(result.alerts[0].remainingHours).toBe(24);expect(result.deliveryAuthorized).toBe(false);
 });
+
+test('rejects invalid alert horizon',()=>{const now=new Date('2026-12-10T00:00:00Z');expect(()=>previewDeadlineAlerts([],now,0)).toThrow();expect(()=>previewDeadlineAlerts([],now,31)).toThrow();expect(previewDeadlineAlerts([],now).deliveryAuthorized).toBe(false);});
