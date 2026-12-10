@@ -13,3 +13,12 @@ export function assessDocumentValidity(input:{issuedOn:string;expiresOn:string|n
  const status=issued>today?'not_yet_valid':remainingDays===null?'expiry_unknown':remainingDays<0?'expired':remainingDays<=warningDays?'expiring':'valid';
  return {status,remainingDays,requiresHumanReview:true as const,submissionAuthorized:false as const};
 }
+
+// Assessment of an already authorized tenant inventory; not a storage or approval service.
+export function assessAdministrativeInventory(requiredKinds:readonly string[],documents:readonly {id:string;kind:string;issuedOn:string;expiresOn:string|null}[],asOf:string,warningDays=30){
+ dateOnly(asOf);if(!Number.isSafeInteger(warningDays)||warningDays<0||warningDays>365||requiredKinds.length>100||documents.length>500)throw Error('Invalid inventory scope');
+ const kinds=new Set(requiredKinds),ids=new Set<string>();if(kinds.size!==requiredKinds.length||requiredKinds.some(k=>!k.trim()||k.length>100))throw Error('Invalid required kinds');
+ const assessed=documents.map(d=>{if(!d.id.trim()||d.id.length>200||!d.kind.trim()||d.kind.length>100||ids.has(d.id))throw Error('Invalid document identity');ids.add(d.id);return {id:d.id,kind:d.kind,...assessDocumentValidity(d,asOf,warningDays)};});
+ const requirements=requiredKinds.map(kind=>{const matches=assessed.filter(d=>d.kind===kind);return {kind,status:matches.some(d=>d.status==='valid'||d.status==='expiring')?'document_present':matches.length?'review_required':'missing',documentIds:matches.map(d=>d.id)};});
+ return {documents:assessed,requirements,requiresHumanReview:true as const,submissionAuthorized:false as const};
+}
