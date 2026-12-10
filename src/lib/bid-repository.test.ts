@@ -15,6 +15,7 @@ test('bid drafts are isolated by membership and reference verified notice only',
  const obs=await db.tenderObservationVersion.create({data:{identity:'fixture',fingerprint:'fixture',sourceId:'fixture',externalReference:'R1',provenance:'verified_source',payloadJson:JSON.stringify({sourceId:'fixture',externalReference:'R1',title:'Test',issuer:'Fixture',sourceUrl:'https://example.invalid/a',country:'GN',fetchedAt:new Date().toISOString(),publishedAt:null,deadlineAt:new Date(Date.now()+86400000).toISOString(),status:'open',provenance:'verified_source'}),fetchedAt:new Date()}});
  const data={companyId:company.id,title:'Test',observationId:obs.id};
  await expect(createBidDraft(db,b.id,data)).rejects.toThrow();
+ expect(await db.bidDraft.count()).toBe(0);
  const draft=await createBidDraft(db,a.id,data);expect(draft.stage).toBe('drafting');
  expect((await listBidDrafts(db,a.id,company.id)).length).toBe(1);
  await expect(listBidDrafts(db,b.id,company.id)).rejects.toThrow();
