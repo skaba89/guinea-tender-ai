@@ -4,8 +4,12 @@
 `file`. Le PDF est limité à 5 Mio. La route exige une session vérifiée,
 l’origine configurée et le droit `bid:write` sur la société. La lecture
 utilise le quota `monthlyAiRuns`. La réponse indique les pages lisibles,
-les pages à revoir et les avertissements de la Gateway. Le texte reste une
-proposition de lecture à examiner avant toute décision métier.
+les pages à revoir et les avertissements de la Gateway. Chaque page garde
+la méthode d’extraction et, si elle existe, la confiance OCR de 0 à 100.
+Une page vide, une page signalée par la Gateway ou un OCR sans confiance
+ou sous 75 est placé dans `unresolvedPages` avec son motif et son texte
+partiel. Le seuil de 75 est un seuil de tri en recette. Toute lecture demande
+une validation humaine, y compris lorsque toutes les pages sont lisibles.
 
 Pour une recette isolée, configurer `APP_ORIGIN` avec l’origine exacte de
 l’application, `DAO_GATEWAY_OCR_URL` avec l’origine privée de la Gateway et

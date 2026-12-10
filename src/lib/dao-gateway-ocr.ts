@@ -4,13 +4,15 @@ import { readBoundedJson, RequestBodyError } from './bounded-json';
 export const MAX_DAO_PDF_BYTES = 5 * 1024 * 1024;
 const MAX_UPLOAD_BYTES = MAX_DAO_PDF_BYTES + 16 * 1024;
 const MAX_RESPONSE_BYTES = 512 * 1024;
+const MIN_OCR_CONFIDENCE = 75;
 const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d]; // %PDF-
 const ocrSchema = z.object({
   mime_type: z.literal('application/pdf'),
   pages: z.array(z.object({
     number: z.number().int().min(1).max(50),
     text: z.string().max(80_000),
-    method: z.string().min(1).max(40),
+    method: z.enum(['text_layer', 'tesseract', 'paddleocr']),
+    confidence: z.number().min(0).max(100).nullish(),
   })).min(1).max(50),
   warnings: z.array(z.string().max(100)).max(100).default([]),
 });
@@ -77,6 +79,47 @@ export function daoGatewayOcrEnabled() {
   return process.env.ENABLE_DAO_GATEWAY_OCR === 'true';
 }
 
+export function interpretDaoOcr(payload: unknown) {
+  const result = ocrSchema.parse(payload);
+  const ordered = result.pages.sort((left, right) => left.number - right.number);
+  if (ordered.some((page, index) => page.number !== index + 1)) {
+    throw new DaoOcrError(502, 'Invalid Gateway OCR page sequence');
+  }
+
+  const warnedPages = new Set<number>();
+  let documentWarning = false;
+  for (const warning of result.warnings) {
+    const match = /^page (\d+):/i.exec(warning);
+    if (match && Number(match[1]) >= 1 && Number(match[1]) <= ordered.length) {
+      warnedPages.add(Number(match[1]));
+    } else {
+      documentWarning = true;
+    }
+  }
+
+  const pages = [];
+  const unresolvedPages = [];
+  for (const page of ordered) {
+    const output = { page: page.number, text: page.text, method: page.method, confidence: page.confidence ?? null };
+    let reason: string | null = null;
+    if (documentWarning || warnedPages.has(page.number)) reason = 'gateway_warning';
+    else if (!page.text.trim()) reason = 'text_missing';
+    else if (page.method !== 'text_layer') {
+      if (page.confidence == null) reason = 'ocr_confidence_missing';
+      else if (page.confidence < MIN_OCR_CONFIDENCE) reason = 'ocr_confidence_low';
+    }
+    if (reason) unresolvedPages.push({ ...output, reason });
+    else pages.push(output);
+  }
+  return {
+    pages,
+    unresolvedPages,
+    warnings: result.warnings,
+    inventoryComplete: false as const,
+    requiresHumanReview: true as const,
+  };
+}
+
 export async function extractDaoWithGateway(file: Blob) {
   const key = process.env.DAO_GATEWAY_OCR_KEY;
   let endpoint: URL;
@@ -111,23 +154,10 @@ export async function extractDaoWithGateway(file: Blob) {
     if (response.status === 429) throw new DaoOcrError(429, 'Gateway OCR busy');
     throw new DaoOcrError(503, 'Gateway OCR unavailable');
   }
-  let extracted: z.infer<typeof ocrSchema>;
   try {
-    extracted = ocrSchema.parse(await readBoundedJson(response, MAX_RESPONSE_BYTES));
-    if (new Set(extracted.pages.map(page => page.number)).size !== extracted.pages.length) throw new Error();
-  } catch {
+    return interpretDaoOcr(await readBoundedJson(response, MAX_RESPONSE_BYTES));
+  } catch (error) {
+    if (error instanceof DaoOcrError) throw error;
     throw new DaoOcrError(502, 'Invalid Gateway OCR response');
   }
-  const pages = extracted.pages
-    .filter(page => page.text.trim())
-    .sort((left, right) => left.number - right.number)
-    .map(page => ({ page: page.number, text: page.text }));
-  if (!pages.length) throw new DaoOcrError(422, 'No readable pages');
-  return {
-    pages,
-    unresolvedPages: extracted.pages.filter(page => !page.text.trim()).map(page => page.number),
-    warnings: extracted.warnings,
-    inventoryComplete: false as const,
-    requiresHumanReview: true as const,
-  };
 }
