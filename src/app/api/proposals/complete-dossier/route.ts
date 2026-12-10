@@ -18,7 +18,7 @@ export async function POST(request:NextRequest){
  const parsed=schema.safeParse(await readBoundedJson(request,512*1024));if(!parsed.success)return reply({error:'Invalid dossier'},400);
  const {proposal,currency,lines}=parsed.data;
  if(!await authorizeCompany(db,session.userId,proposal.companyId,'bid:write'))return reply({error:'Forbidden'},403);
- try{calculateQuotation(currency,lines.map(l=>({...l,unitCostMinor:0})))}catch{return reply({error:'Invalid quotation'},400)}
+ try{const q=calculateQuotation(currency,lines.map(l=>({...l,unitCostMinor:0})));if(q.revenueMinor>999999999999999||lines.some(l=>l.quantity>999999999999999||l.unitPriceMinor>999999999999999))throw Error('Excel precision limit')}catch{return reply({error:'Invalid quotation'},400)}
  const quota=await reserveCompanyUsage(db,proposal.companyId,'monthlyExports');
  if(!quota.allowed)return reply({error:'Feature quota unavailable'},quota.reason==='quota_exhausted'?429:403);
  const draft=await compileCompanyProposal(db,proposal.companyId,proposal.requirements);
