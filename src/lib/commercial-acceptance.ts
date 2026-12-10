@@ -8,8 +8,8 @@ const allowed:Record<Domain,readonly Evidence['kind'][]>={
 export function assessCommercialAcceptance(commit:string,evidence:readonly Evidence[]){
  if(!/^[a-f0-9]{40}$/.test(commit)||evidence.length>100)throw Error('Invalid acceptance scope');
  const domains=acceptanceDomains.map(domain=>{
- const records=evidence.filter(e=>e.domain===domain&&e.commit===commit&&allowed[domain].includes(e.kind)&&e.reference.trim().length>0);
- return {domain,status:records.some(e=>e.result==='fail')?'failed':records.some(e=>e.result==='pass')?'evidence_present':'missing'};
+ const records=evidence.filter(e=>e.domain===domain&&e.commit===commit);
+ return {domain,status:records.some(e=>e.result==='fail')?'failed':records.some(e=>e.result==='pass'&&allowed[domain].includes(e.kind)&&e.reference.trim().length>0)?'evidence_present':'missing'};
  });
  return {domains,evidenceComplete:domains.every(d=>d.status==='evidence_present'),requiresHumanReview:true as const,productionAuthorized:false as const};
 }

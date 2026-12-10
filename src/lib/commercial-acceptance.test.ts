@@ -14,3 +14,5 @@ test('failed evidence takes precedence and previous commit is excluded',()=>{
  expect(r.domains.find(d=>d.domain==='offline')?.status).toBe('missing');
  expect(acceptanceDomains.length).toBe(10);
 });
+
+test('a current release fixture failure blocks qualification even with passing integration',()=>{const commit='a'.repeat(40);const r=assessCommercialAcceptance(commit,[{domain:'finance',commit,result:'pass',kind:'integration',reference:'run1'},{domain:'finance',commit,result:'fail',kind:'fixture',reference:'run2'}]);expect(r.domains.find(d=>d.domain==='finance')?.status).toBe('failed');expect(r.evidenceComplete).toBe(false);});
