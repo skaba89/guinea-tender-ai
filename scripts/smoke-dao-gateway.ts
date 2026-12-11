@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { extractDaoWithGateway, readDaoPdf } from '../src/lib/dao-gateway-ocr';
 
+assert.equal(process.env.ENABLE_DAO_GATEWAY_SMOKE, 'true', 'Explicit synthetic REC opt-in required');
+const started=Date.now();
 const path = process.argv[2];
 assert.ok(path, 'Provide a synthetic two-page scanned DAO PDF');
 
@@ -17,4 +19,4 @@ assert.match(result.pages[1]!.text, /20\/12\/2026/);
 assert.deepEqual(result.unresolvedPages, []);
 assert.equal(result.inventoryComplete, false);
 assert.equal(result.requiresHumanReview, true);
-console.log('Two scanned DAO pages extracted with source page numbers and human review required.');
+console.log(JSON.stringify({pages:result.pages.length,unresolved:result.unresolvedPages.length,elapsedMs:Date.now()-started,requiresHumanReview:true,productionAuthorized:false}));
