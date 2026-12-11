@@ -11,3 +11,5 @@ test('workspace write APIs reject requests without origin before database access
  expect(response.headers.get('cache-control')).toBe('no-store');
  }
 });
+
+test('workspace write APIs require session even with allowed origin',async()=>{const previous=process.env.APP_ORIGIN;process.env.APP_ORIGIN='https://example.invalid';try{for(const handler of [inventory,review,syncTitle]){const r=await handler(new NextRequest('https://example.invalid/api/test',{method:'POST',headers:{origin:'https://example.invalid','content-type':'application/json'},body:'{}'}));expect(r.status).toBe(401);expect(r.headers.get('cache-control')).toBe('no-store')}}finally{if(previous===undefined)delete process.env.APP_ORIGIN;else process.env.APP_ORIGIN=previous}});
