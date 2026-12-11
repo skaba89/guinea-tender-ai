@@ -13,9 +13,10 @@ export function reconcilePayment(expectedInput:unknown,observedInput:unknown){
 
 // In-memory review of an already authenticated provider event batch. Persistent deduplication remains required.
 export function reviewPaymentEvents(expectedInput:unknown,events:readonly unknown[]){
+ const invoice=expected.parse(expectedInput);
  if(events.length>500)throw Error('Too many payment events');
  const unique=new Map<string,string>();let duplicates=0;
  const results:ReturnType<typeof reconcilePayment>[]=[];
- for(const input of events){const event=observed.parse(input),fingerprint=JSON.stringify(event);const previous=unique.get(event.eventId);if(previous!==undefined){if(previous!==fingerprint)throw Error('Conflicting payment event');duplicates++;continue}unique.set(event.eventId,fingerprint);results.push(reconcilePayment(expectedInput,event));}
+ for(const input of events){const event=observed.parse(input),fingerprint=JSON.stringify(event);const previous=unique.get(event.eventId);if(previous!==undefined){if(previous!==fingerprint)throw Error('Conflicting payment event');duplicates++;continue}unique.set(event.eventId,fingerprint);results.push(reconcilePayment(invoice,event));}
  return {results,duplicates,requiresHumanReview:true as const,subscriptionActivationAuthorized:false as const};
 }
