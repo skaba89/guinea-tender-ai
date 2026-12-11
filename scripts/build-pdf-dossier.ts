@@ -11,6 +11,7 @@ import type {compileProposalDraft} from '../src/lib/proposal-draft';
 import type {QuoteLine} from '../src/lib/quotation';
 // Trusted worker only; launch inside a non-root offline sandbox.
 export async function buildPdfDossier(draft:ReturnType<typeof compileProposalDraft>,currency:string,lines:readonly QuoteLine[]){
+ if(process.getuid?.()===0)throw Error('PDF worker must run as non-root');
  const dir=await mkdtemp(join(tmpdir(),'t360-pdf-'));
  try{
  const readiness={status:'DRAFT',submissionAuthorized:false,requiresHumanReview:true,requirements:draft.sections.map(s=>({id:s.id,title:s.title,status:s.status,referenceIds:s.citations.map(c=>c.id),missingReferenceIds:s.missing}))};
