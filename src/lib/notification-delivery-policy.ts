@@ -1,4 +1,4 @@
-// Provider-independent scheduling policy. No actual delivery or persistent queue.
+// Provider-independent retry schedule, applied by notification-worker.ts.
 export function assessNotificationRetry(attempts:number,status:number|null,retryAfterSeconds?:number){
  if(!Number.isInteger(attempts)||attempts<1||attempts>5)throw Error('Invalid attempts');
  if(status!==null&&(!Number.isInteger(status)||status<100||status>599))throw Error('Invalid status');
