@@ -22,7 +22,7 @@ export async function readBoundedUpload(request: Request, maxFileBytes: number) 
     const form = await new Response(Buffer.concat(chunks), { headers: { 'content-type': contentType } }).formData();
     data = JSON.parse(String(form.get('data')));
     file = form.get('file');
-  } catch { throw new RequestBodyError(400, 'Invalid form'); }
-  if (!(file instanceof File)) throw new RequestBodyError(400, 'Missing file');
+  } catch { throw new RequestBodyError(400, 'Informations invalides. Vérifiez les champs.'); }
+  if (!(file instanceof File)) throw new RequestBodyError(400, 'Choisissez un fichier.');
   return { data, file: { name: file.name, bytes: Buffer.from(await file.arrayBuffer()) } };
 }

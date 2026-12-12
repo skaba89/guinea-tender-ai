@@ -8,7 +8,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ErrorState } from '@/components/workspace-ui';
-import { apiSend, errorMessage } from '@/lib/api-client';
+import { api, errorMessage } from '@/lib/api-client';
+import { uploadForm } from '@/lib/file-transfer';
 import { MAX_VAULT_FILE_BYTES, vaultKinds } from '@/lib/vault-kinds';
 import type { VaultDocument } from '@/components/vault-page';
 
@@ -36,12 +37,12 @@ export function VaultDocumentDialog({ companyId, dialog, onClose, onSaved }: { c
     setBusy(true); setError('');
     try {
       if (mode === 'describe') {
-        await apiSend('PATCH', '/api/vault/documents', { action: 'describe', companyId, documentId: document!.id, expectedUpdatedAt: document!.updatedAt, ...described });
+        await api('/api/vault/documents', { method: 'PATCH', body: { action: 'describe', companyId, documentId: document!.id, expectedUpdatedAt: document!.updatedAt, ...described } });
       } else {
         const body = new FormData();
         body.set('data', JSON.stringify(mode === 'deposit' ? { companyId, kind: value('kind'), ...described } : { companyId, documentId: document!.id, expectedVersion: document!.currentVersion, ...dates }));
         body.set('file', file!);
-        await apiSend('POST', mode === 'deposit' ? '/api/vault/documents' : '/api/vault/documents/versions', body);
+        await uploadForm(mode === 'deposit' ? '/api/vault/documents' : '/api/vault/documents/versions', body);
       }
       onSaved({ deposit: 'Pièce déposée.', replace: 'Nouvelle version enregistrée.', describe: 'Informations enregistrées.' }[mode]);
     } catch (reason) { setError(errorMessage(reason)); setBusy(false); }

@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { ListChecks } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ErrorState, Panel } from '@/components/workspace-ui';
-import { apiSend, errorMessage } from '@/lib/api-client';
+import { api, errorMessage } from '@/lib/api-client';
 import { vaultKinds, type VaultKind } from '@/lib/vault-kinds';
 
 type Assessment = { requirements: { kind: VaultKind; status: 'document_present' | 'review_required' | 'missing' }[] };
@@ -20,7 +20,7 @@ export function VaultRequirements({ companyId }: { companyId: string }) {
     const requiredKinds = new FormData(event.currentTarget).getAll('kind');
     if (!requiredKinds.length) return setError('Choisissez au moins une pièce.');
     setBusy(true); setError('');
-    try { setResult(await apiSend('POST', '/api/companies/administrative-inventory', { companyId, requiredKinds })); }
+    try { setResult(await api('/api/companies/administrative-inventory', { method: 'POST', body: { companyId, requiredKinds } })); }
     catch (reason) { setResult(null); setError(errorMessage(reason)); }
     finally { setBusy(false); }
   }
