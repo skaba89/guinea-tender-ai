@@ -70,7 +70,7 @@ export function ReviewPanel({ companyId, detail, reload }: PanelProps) {
       </div>
       <AlertDialog open={asked !== null} onOpenChange={open => { if (!open) setAsked(null); }}>
         {asked && (
-          <AlertDialogContent>
+          <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
             <AlertDialogHeader>
               <AlertDialogTitle>{asked.action === 'approve' ? 'Approuver malgré ces points ?' : 'Demander la revue malgré ces points ?'}</AlertDialogTitle>
               <AlertDialogDescription>
