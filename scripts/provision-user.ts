@@ -2,13 +2,11 @@
 // The password is read from PROVISION_PASSWORD; the authenticator URI is a secret,
 // written once to the file given as --enrollment-file (mode 0600), never printed.
 //   PROVISION_PASSWORD=... MFA_ENCRYPTION_KEY_HEX=... bun scripts/provision-user.ts --email a@b.c --name "A B" --enrollment-file /private/a.txt
-import { randomBytes } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { parseArgs } from 'node:util';
 import { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
-import { hashPassword } from '../src/lib/password';
-import { sealMfaSecret } from '../src/lib/mfa-secret';
+import { createAccount } from '../src/lib/account-provisioning';
 import { authenticatorEnrollmentUri } from '../src/lib/totp-enrollment';
 
 const { values } = parseArgs({ options: { email: { type: 'string' }, name: { type: 'string' }, 'enrollment-file': { type: 'string' } } });
@@ -22,13 +20,10 @@ const input = z.object({
 
 const db = new PrismaClient();
 try {
-  const secret = randomBytes(20), passwordHash = await hashPassword(input.password);
   await db.$transaction(async tx => {
-    const user = await tx.user.create({ data: { email: input.email, name: input.name } });
-    await tx.passwordCredential.create({ data: { userId: user.id, passwordHash } });
-    await tx.mfaFactor.create({ data: { userId: user.id, enabled: true, encryptedSecret: sealMfaSecret(secret, Buffer.from(input.key, 'hex'), user.id) } });
+    const { totpSecret } = await createAccount(tx, { email: input.email, name: input.name, password: input.password, mfaKey: Buffer.from(input.key, 'hex') });
     // Inside the transaction: if the file cannot be written, no unusable account is left behind.
-    await writeFile(input.file, authenticatorEnrollmentUri(secret, input.email) + '\n', { flag: 'wx', mode: 0o600 });
+    await writeFile(input.file, authenticatorEnrollmentUri(totpSecret, input.email) + '\n', { flag: 'wx', mode: 0o600 });
   });
   console.log(`User created. Authenticator enrollment written to ${input.file}; delete it after use.`);
 } finally { await db.$disconnect(); }
