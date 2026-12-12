@@ -78,3 +78,11 @@ test('routes refuse a missing session and a foreign origin before any read', asy
     expect((await post('https://app.invalid')).status).toBe(401);
   } finally { if (previous === undefined) delete process.env.APP_ORIGIN; else process.env.APP_ORIGIN = previous; }
 });
+
+test('an unchanged catalogue is read once, and a new version is visible at once', async () => {
+  const first = await latestNotices(db);
+  expect(await latestNotices(db)).toBe(first);
+  await storeTenderObservation(db, notice('C', { title: 'Titre corrigé', fetchedAt: '2026-12-12T09:00:00Z' }));
+  const second = await latestNotices(db);
+  expect(second.find(item => item.observation.externalReference === 'C')?.observation.title).toBe('Titre corrigé');
+});
