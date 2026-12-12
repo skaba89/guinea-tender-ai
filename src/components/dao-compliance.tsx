@@ -55,7 +55,7 @@ function UploadPanel({ companyId, services, drafts, onStored }: { companyId: str
     onSuccess: analysis => { setFile(null); if (input.current) input.current.value = ''; onStored(analysis); },
   });
   const tooLarge = file !== null && file.size > 5 * 1024 * 1024;
-  const open = drafts.filter(draft => !['approved', 'archived'].includes(draft.stage));
+  const open = drafts.filter(draft => draft.stage === 'drafting');
   return (
     <Panel title="Déposer un dossier d’appel d’offres" description="PDF de 5 Mo et 50 pages au plus. Un dossier plus long s’envoie en plusieurs parties.">
       <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (file && !tooLarge && !send.isPending) send.mutate(!services.reading); }}>
