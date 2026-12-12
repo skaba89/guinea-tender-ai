@@ -8,7 +8,7 @@ test('library, tender requirements and memoir without any assistant', async ({ b
   const open = async (role: 'owner' | 'approver' | 'other') => (await browser.newContext({ storageState: session(role) })).newPage();
   const owner = await open('owner'), approver = await open('approver'), companyId = companies.main;
   const title = '[Fictif] Réseau d’eau de démonstration', text = 'Réhabilitation fictive de 12 kilomètres de réseau d’eau en 2024.';
-  const quote = 'Pouvoir du signataire, si celui-ci n’est pas le représentant légal.';
+  const obligation = 'Le candidat doit fournir une attestation fiscale.', quote = 'Pouvoir du signataire, si celui-ci n’est pas le représentant légal.';
 
   await owner.goto('/workspace/library');
   await owner.getByRole('button', { name: 'Ajouter' }).click();
@@ -31,15 +31,26 @@ test('library, tender requirements and memoir without any assistant', async ({ b
   await owner.getByLabel('Fichier PDF').setInputFiles({ name: 'dao-fictif.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% Fichier fictif de test\n%%EOF\n') });
   await owner.getByRole('button', { name: 'Enregistrer pour une saisie manuelle' }).click();
   await expect(owner.getByText('n’a pas été lu automatiquement')).toBeVisible();
+  await owner.getByRole('button', { name: 'Coller le texte d’une page' }).click();
+  await owner.getByLabel('Numéro de la page').fill('2');
+  await owner.getByLabel('Texte de la page').fill(`${obligation}\n${quote}`);
+  await owner.getByRole('button', { name: 'Enregistrer et rechercher' }).click();
+  await expect(owner.getByText(`« ${obligation} »`)).toBeVisible();
+  await owner.getByRole('button', { name: 'Valider', exact: true }).click();
+  await expect(owner.getByRole('tab', { name: 'Matrice de conformité (1)' })).toBeVisible();
+
   await owner.getByRole('button', { name: 'Ajouter une exigence' }).click();
   await owner.getByLabel('Intitulé').fill('Pouvoir du signataire');
   await owner.getByLabel('Page', { exact: true }).fill('2');
+  await owner.getByLabel('Passage du dossier').fill('Une phrase absente de la page');
+  await owner.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(owner.getByText('Cette citation ne figure pas mot pour mot dans la page indiquée.')).toBeVisible();
   await owner.getByLabel('Passage du dossier').fill(quote);
   await owner.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-  await owner.getByRole('tab', { name: 'Matrice de conformité (1)' }).click();
-  await owner.getByRole('combobox', { name: 'Conformité' }).selectOption('met');
+  await owner.getByRole('tab', { name: 'Matrice de conformité (2)' }).click();
+  await owner.getByRole('combobox', { name: 'Conformité' }).first().selectOption('met');
   await expect(owner.getByText('Justificatif manquant')).toBeVisible();
-  await owner.getByRole('combobox', { name: 'Justificatif' }).selectOption({ label: title });
+  await owner.getByRole('combobox', { name: 'Justificatif' }).first().selectOption({ label: title });
   await expect(owner.getByText('Justificatif manquant')).toHaveCount(0);
 
   const references = { name: /Références/ };

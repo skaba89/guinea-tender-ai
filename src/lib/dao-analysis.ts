@@ -51,7 +51,7 @@ const metricsSchema = z.object({
 export type AnalysisMetrics = z.infer<typeof metricsSchema>;
 
 export class DaoAnalysisError extends Error {
-  constructor(readonly code: 'not_found' | 'conflict' | 'draft_not_found' | 'draft_locked' | 'duplicate_file' | 'too_many_pages' | 'unknown_requirement' | 'quote_not_found' | 'evidence_not_found' | 'not_validated' | 'busy') { super(code); this.name = 'DaoAnalysisError'; }
+  constructor(readonly code: 'not_found' | 'conflict' | 'draft_not_found' | 'draft_locked' | 'duplicate_file' | 'too_many_pages' | 'unknown_requirement' | 'quote_not_found' | 'evidence_not_found' | 'not_validated' | 'busy' | 'read_automatically' | 'page_reviewed') { super(code); this.name = 'DaoAnalysisError'; }
 }
 
 const read = (row: DaoAnalysis) => ({
@@ -103,21 +103,25 @@ export function listAnalyses(rows: readonly DaoAnalysis[]) {
 
 type ReadPage = { page: number; text: string; method: string; confidence: number | null; reason: AnalysisPage['reason'] };
 
+/** No file was read by the service: the pages, if any, were pasted by a person. */
+const unreadFile = (metrics: AnalysisMetrics) => metrics.parts.every(part => part.pages === 0);
+
 /** Creates the analysis, or adds the next file of a long document to an existing one. Without pages, the requirements are typed by hand. */
 export async function storeReadPages(tx: TenantTx, input: { companyId: string; userId: string; bidDraftId: string | null; analysisId: string | null; fileName: string; bytes: Uint8Array; pages: readonly ReadPage[]; readMs: number }) {
   const sha256 = createHash('sha256').update(input.bytes).digest('hex');
   const current = input.analysisId ? await lockAnalysis(tx, input.companyId, input.analysisId) : null;
   await lockDraft(tx, input.companyId, current ? current.row.bidDraftId : input.bidDraftId);
-  const before = current?.pages ?? [];
+  // Pages read by the service replace those that were pasted while it was missing.
+  const replaced = current !== null && input.pages.length > 0 && unreadFile(current.metrics) && current.pages.length > 0;
+  const before = replaced ? [] : current?.pages ?? [];
   // A file first recorded without being read can be sent again to be read.
   const parts = (current?.metrics.parts ?? []).filter(part => part.sha256 !== sha256 || part.pages > 0);
   if (parts.some(part => part.sha256 === sha256)) throw new DaoAnalysisError('duplicate_file');
   if (before.length + input.pages.length > MAX_ANALYSIS_PAGES) throw new DaoAnalysisError('too_many_pages');
 
   const pages: AnalysisPage[] = [...before, ...input.pages.map(page => ({ page: before.length + page.page, part: parts.length, text: page.text.replaceAll('\u0000', ''), method: page.method, confidence: page.confidence, reason: page.reason }))];
-  const unread = pages.length === 0;
-  const metrics = metricsSchema.parse({ ...current?.metrics, revision: (current?.metrics.revision ?? 0) + 1, parts: [...parts, { fileName: input.fileName, sha256, firstPage: before.length + 1, pages: input.pages.length, readMs: input.readMs }] });
-  const data = { pagesJson: JSON.stringify(pages), metricsJson: JSON.stringify(metrics), status: unread ? 'manual' : 'pending', errorCode: null };
+  const metrics = metricsSchema.parse({ ...current?.metrics, ...(replaced ? { nextBatch: 0 } : {}), revision: (current?.metrics.revision ?? 0) + 1, parts: [...parts, { fileName: input.fileName, sha256, firstPage: before.length + 1, pages: input.pages.length, readMs: input.readMs }] });
+  const data = { ...(replaced ? { requirementsJson: JSON.stringify(current.requirements.filter(item => item.review !== 'pending')) } : {}), pagesJson: JSON.stringify(pages), metricsJson: JSON.stringify(metrics), status: unreadFile(metrics) ? 'manual' : 'pending', errorCode: null };
   const row = current
     ? await tx.daoAnalysis.update({ where: { id: current.row.id }, data })
     : await tx.daoAnalysis.create({ data: { ...data, companyId: input.companyId, bidDraftId: input.bidDraftId, fileName: input.fileName, sha256, createdBy: input.userId } });
@@ -253,7 +257,7 @@ export async function reviewRequirements(tx: TenantTx, input: { companyId: strin
     const flat = (value: string) => value.normalize('NFC').replace(/\s+/gu, ' ').trim();
     // A page that could not be read leaves nothing to compare with: the requirement says so.
     const compared = Boolean(page?.text.trim());
-    if ((pages.length > 0 && !page) || (compared && !flat(page!.text).includes(flat(input.add.quote)))) throw new DaoAnalysisError('quote_not_found');
+    if ((!unreadFile(metrics) && !page) || (compared && !flat(page!.text).includes(flat(input.add.quote)))) throw new DaoAnalysisError('quote_not_found');
     const id = randomUUID();
     byId.set(id, { ...input.add, id, compared, origin: 'manual', review: 'validated', reviewedBy: input.userId, reviewedAt: now, compliance: 'unknown', evidence: null, note: '' });
   }
@@ -265,6 +269,28 @@ export async function reviewRequirements(tx: TenantTx, input: { companyId: strin
   } });
   // Making a requirement optional removes a blocking point: each change is traced on its own.
   for (const details of characters) await recordAudit(tx, { companyId: input.companyId, actorId: input.userId, entityType: 'dao_analysis', entityId: row.id, action: 'dao.mandatory_changed', details });
+  return viewAnalysis(updated);
+}
+
+/**
+ * Without the reading service, a person pastes the text of a page. It is searched at once
+ * with the word rules, and every quote taken from it is compared word for word.
+ */
+export async function pastePage(tx: TenantTx, input: { companyId: string; userId: string; id: string; page: number; text: string }) {
+  const { row, pages, requirements, metrics } = await lockAnalysis(tx, input.companyId, input.id);
+  await lockDraft(tx, input.companyId, row.bidDraftId);
+  if (!unreadFile(metrics)) throw new DaoAnalysisError('read_automatically');
+  // A pasted text can be corrected until someone has decided on what was found in it.
+  if (pages.some(item => item.page === input.page) && requirements.some(item => item.page === input.page && item.compared && item.review !== 'pending')) throw new DaoAnalysisError('page_reviewed');
+  const added: AnalysisPage = { page: input.page, part: 0, text: input.text.replaceAll('\u0000', ''), method: 'pasted', confidence: null, reason: null };
+  const next = [...pages.filter(item => item.page !== input.page), added].sort((a, b) => a.page - b.page);
+  const found = passageBatches([added]).flatMap(batch => requirementsOf(batch, null, next));
+  const kept = requirements.filter(item => item.page !== input.page || item.review !== 'pending');
+  const updated = await tx.daoAnalysis.update({ where: { id: row.id }, data: {
+    pagesJson: JSON.stringify(next), requirementsJson: JSON.stringify([...kept, ...found]), engine: 'rules',
+    metricsJson: JSON.stringify({ ...metrics, revision: metrics.revision + 1, nextBatch: passageBatches(next).length }),
+  } });
+  await recordAudit(tx, { companyId: input.companyId, actorId: input.userId, entityType: 'dao_analysis', entityId: row.id, action: 'dao.page_pasted', details: { page: input.page, characters: added.text.length, requirements: found.length } });
   return viewAnalysis(updated);
 }
 

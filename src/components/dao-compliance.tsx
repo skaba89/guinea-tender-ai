@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, FileSearch, FileUp, ListChecks, Pause, Pencil, Play, Plus, Trash2, TriangleAlert, Undo2, X } from 'lucide-react';
+import { Check, ClipboardPaste, FileSearch, FileUp, ListChecks, Pause, Pencil, Play, Plus, Trash2, TriangleAlert, Undo2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCompany } from '@/components/company-context';
 import { NativeSelect } from '@/components/native-select';
@@ -98,7 +98,7 @@ function ProgressPanel({ companyId, analysis, assistant, canWrite, onUpdate }: {
   }
 
   const done = analysis.metrics.nextBatch, total = analysis.batches;
-  if (analysis.status === 'manual') return <p className="text-muted-foreground text-sm">Ce dossier n’a pas été lu automatiquement : relevez ses exigences dans le PDF et ajoutez-les ci-dessous, avec leur page.</p>;
+  if (analysis.status === 'manual') return <p className="text-muted-foreground text-sm">Ce dossier n’a pas été lu automatiquement : collez le texte de ses pages pour y rechercher les exigences par mots-clés, ou ajoutez-les vous-même avec leur page. La liste peut être incomplète : comparez-la avec le dossier.</p>;
   if (analysis.status === 'review' && !error) {
     return <p className="text-muted-foreground text-sm">Recherche terminée : {analysis.summary.total} exigence{analysis.summary.total > 1 ? 's' : ''} relevée{analysis.summary.total > 1 ? 's' : ''}. Cette liste peut être incomplète : comparez-la avec le dossier.{analysis.metrics.modelCalls > 0 && ` Assistant ${analysis.model} : ${analysis.metrics.modelCalls} appel${analysis.metrics.modelCalls > 1 ? 's' : ''}, ${seconds(analysis.metrics.modelMs / analysis.metrics.modelCalls)} en moyenne.`}{analysis.metrics.invalidAnswers > 0 && ` ${analysis.metrics.invalidAnswers} réponse${analysis.metrics.invalidAnswers > 1 ? 's' : ''} inexploitable${analysis.metrics.invalidAnswers > 1 ? 's' : ''} : ces passages n’ont été examinés que par mots-clés.`}</p>;
   }
@@ -117,12 +117,31 @@ function ProgressPanel({ companyId, analysis, assistant, canWrite, onUpdate }: {
   );
 }
 
+function PasteForm({ companyId, id, next, onPasted, onClose }: { companyId: string; id: string; next: number; onPasted: (analysis: Analysis) => void; onClose: () => void }) {
+  const [page, setPage] = useState(String(next));
+  const [text, setText] = useState('');
+  const send = useMutation({ mutationFn: () => api<Analysis>('/api/dao/analyses/page', { method: 'POST', body: { companyId, id, page: Number(page), text } }), onSuccess: onPasted });
+  return (
+    <Dialog open onOpenChange={open => { if (!open && !send.isPending) onClose(); }}>
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+        <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (!send.isPending) send.mutate(); }}>
+          <DialogHeader><DialogTitle>Coller le texte d’une page</DialogTitle><DialogDescription>Ouvrez le PDF, copiez le texte de la page et collez-le ici. Les passages qui expriment une obligation sont relevés par mots-clés, sans IA, et restent à valider.</DialogDescription></DialogHeader>
+          <div className="space-y-1.5"><Label htmlFor="paste-page">Numéro de la page</Label><Input id="paste-page" type="number" inputMode="numeric" min={1} max={300} required value={page} onChange={event => setPage(event.target.value)} className="w-28" /></div>
+          <div className="space-y-1.5"><Label htmlFor="paste-text">Texte de la page</Label><Textarea id="paste-text" required maxLength={15_000} rows={12} value={text} onChange={event => setText(event.target.value)} /></div>
+          {send.isError && <ErrorState message={errorMessage(send.error)} />}
+          <DialogFooter><Button type="button" variant="outline" disabled={send.isPending} onClick={onClose}>Annuler</Button><Button type="submit" disabled={send.isPending || !text.trim()}>{send.isPending ? 'Recherche…' : 'Enregistrer et rechercher'}</Button></DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function PageText({ companyId, analysisId, page, onClose }: { companyId: string; analysisId: string; page: number; onClose: () => void }) {
   const text = useQuery({ queryKey: ['dao-page', companyId, analysisId, page], queryFn: ({ signal }) => api<{ text: string }>(withQuery('/api/dao/analyses/detail', { companyId, id: analysisId, page }), { signal }) });
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader><DialogTitle>Page {page}</DialogTitle><DialogDescription>Texte lu automatiquement. Le document d’origine fait foi.</DialogDescription></DialogHeader>
+        <DialogHeader><DialogTitle>Page {page}</DialogTitle><DialogDescription>Texte lu automatiquement ou collé par une personne. Le document d’origine fait foi.</DialogDescription></DialogHeader>
         {text.isPending ? <LoadingState /> : text.isError ? <ErrorState message={errorMessage(text.error)} onRetry={() => void text.refetch()} /> : <p className="text-sm break-words whitespace-pre-wrap">{text.data.text.trim() || 'Aucun texte lu sur cette page.'}</p>}
       </DialogContent>
     </Dialog>
@@ -205,6 +224,7 @@ function AnalysisView({ companyId, id, assistant, onDeleted }: { companyId: stri
   const [section, setSection] = useState('');
   const [form, setForm] = useState<{ requirement: DaoRequirement | null } | null>(null);
   const [page, setPage] = useState<number | null>(null);
+  const [pasting, setPasting] = useState(false);
   const addPart = useRef<HTMLInputElement>(null);
 
   const update = (analysis: Analysis) => {
@@ -231,12 +251,12 @@ function AnalysisView({ companyId, id, assistant, onDeleted }: { companyId: stri
   const doubtful = analysis.pages.filter(item => item.reason !== null);
   const shown = analysis.requirements.filter(item => (filter === 'all' || item.review === filter) && (!section || item.section === section)).sort((a, b) => a.page - b.page);
   const validated = analysis.requirements.filter(item => item.review === 'validated').sort((a, b) => a.section.localeCompare(b.section) || a.page - b.page);
-  const busy = review.isPending;
+  const busy = review.isPending, unread = analysis.status === 'manual', count = analysis.pages.length;
 
   return (
-    <Panel title={analysis.fileName} description={`${analysis.pages.length} page${analysis.pages.length > 1 ? 's' : ''} lue${analysis.pages.length > 1 ? 's' : ''} · déposé le ${day(analysis.createdAt)}`}
+    <Panel title={analysis.fileName} description={`${count} page${count > 1 ? 's' : ''} ${unread ? 'collée' : 'lue'}${count > 1 ? 's' : ''} · déposé le ${day(analysis.createdAt)}`}
       actions={canWrite && <div className="flex flex-wrap gap-2">
-        {analysis.pages.length > 0 && <>
+        {unread ? <Button size="sm" variant="outline" onClick={() => setPasting(true)}><ClipboardPaste aria-hidden="true" />Coller le texte d’une page</Button> : <>
           <input ref={addPart} type="file" accept="application/pdf,.pdf" className="sr-only" tabIndex={-1} aria-label="Partie suivante du dossier" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) addFile.mutate(file); }} />
           <Button size="sm" variant="outline" disabled={addFile.isPending} onClick={() => addPart.current?.click()}><FileUp aria-hidden="true" />{addFile.isPending ? 'Lecture…' : 'Ajouter une partie'}</Button>
         </>}
@@ -260,7 +280,7 @@ function AnalysisView({ companyId, id, assistant, onDeleted }: { companyId: stri
               {canWrite && <Button type="button" variant="outline" onClick={() => setForm({ requirement: null })}><Plus aria-hidden="true" />Ajouter une exigence</Button>}
             </div>
             {shown.length === 0 ? <p className="text-muted-foreground text-sm">{summary.total === 0 ? 'Aucune exigence relevée pour le moment.' : 'Aucune exigence dans cette sélection.'}</p>
-              : <ul className="divide-y">{shown.map(item => <RequirementCard key={item.id} item={item} canWrite={canWrite} pending={busy} readable={analysis.pages.length > 0} onChange={change => review.mutate({ changes: [change] })} onEdit={() => setForm({ requirement: item })} onPage={() => setPage(item.page)} />)}</ul>}
+              : <ul className="divide-y">{shown.map(item => <RequirementCard key={item.id} item={item} canWrite={canWrite} pending={busy} readable={analysis.pages.some(read => read.page === item.page)} onChange={change => review.mutate({ changes: [change] })} onEdit={() => setForm({ requirement: item })} onPage={() => setPage(item.page)} />)}</ul>}
           </TabsContent>
           <TabsContent value="matrix" className="space-y-4 pt-3">
             {validated.length === 0 ? <EmptyState icon={ListChecks} title="Aucune exigence validée">La matrice reprend les exigences que vous avez validées.</EmptyState> : <>
@@ -271,8 +291,9 @@ function AnalysisView({ companyId, id, assistant, onDeleted }: { companyId: stri
           </TabsContent>
         </Tabs>
       </div>
-      {form && <RequirementForm key={form.requirement?.id ?? 'new'} requirement={form.requirement} pages={analysis.pages.length} pending={busy} onClose={() => setForm(null)}
+      {form && <RequirementForm key={form.requirement?.id ?? 'new'} requirement={form.requirement} pages={unread ? 0 : count} pending={busy} onClose={() => setForm(null)}
         onSubmit={({ page: number, quote, ...fields }) => review.mutate(form.requirement ? { changes: [{ id: form.requirement.id, ...fields }] } : { add: { ...fields, page: Number(number), quote } })} />}
+      {pasting && <PasteForm companyId={companyId} id={id} next={(analysis.pages.at(-1)?.page ?? 0) + 1} onClose={() => setPasting(false)} onPasted={result => { update(result); setPasting(false); const found = result.summary.total - summary.total; toast.success(found > 0 ? `${found} exigence${found > 1 ? 's' : ''} relevée${found > 1 ? 's' : ''}, à valider.` : 'Page enregistrée. Aucune nouvelle exigence repérée : vérifiez la page.'); }} />}
       {page !== null && <PageText companyId={companyId} analysisId={id} page={page} onClose={() => setPage(null)} />}
     </Panel>
   );
