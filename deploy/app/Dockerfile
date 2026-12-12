@@ -1,12 +1,26 @@
-FROM node:22-bookworm-slim AS nodebuild
-FROM oven/bun:1.3.4-debian AS build
-COPY --from=nodebuild /usr/local/bin/node /usr/local/bin/node
+# One image definition for the PostgreSQL application. Targets:
+#   jobs     migrations and background worker (full dependencies)
+#   runtime  web server (default, last stage)
+FROM node:22-bookworm-slim AS node
+
+FROM oven/bun:1.3.4-debian AS deps
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 COPY package.json bun.lock ./
-RUN bun install --frozen-lockfile
+COPY scripts/bun-install.sh scripts/
+RUN bash scripts/bun-install.sh
+
+FROM deps AS jobs
+ENV NEXT_TELEMETRY_DISABLED=1
 COPY . .
-ENV NEXT_TELEMETRY_DISABLED=1 DATABASE_URL=file:/tmp/build.db
-RUN bunx prisma generate && node node_modules/next/dist/bin/next build && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/
+RUN bash scripts/pg-schema.sh && DATABASE_URL=postgresql://build:build@localhost:5432/build bunx prisma generate --schema prisma/postgres/schema.prisma
+USER bun
+CMD ["bun", "scripts/worker.ts"]
+
+FROM jobs AS build
+USER root
+ENV DATABASE_URL=postgresql://build:build@localhost:5432/build
+RUN node node_modules/next/dist/bin/next build && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/
 
 FROM oven/bun:1.3.4-debian AS runtime
 WORKDIR /app
@@ -15,4 +29,4 @@ COPY --from=build --chown=bun:bun /app/.next/standalone/ ./
 COPY --from=build --chown=bun:bun /app/node_modules/.prisma/ ./node_modules/.prisma/
 USER bun
 EXPOSE 3000
-CMD ["bun","server.js"]
+CMD ["bun", "server.js"]

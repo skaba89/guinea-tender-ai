@@ -1,0 +1,61 @@
+name: REC and end-to-end tests
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  rec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      E2E_DISPOSABLE_DATABASE: 'true'
+      E2E_BASE_URL: http://localhost:3302
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
+      - name: Start PostgreSQL, migrations, restricted roles, web server and worker
+        run: deploy/rec/up.sh
+      - name: Check the open and closed routes
+        run: bun scripts/probe-rec-http.ts http://127.0.0.1:3302
+      - name: The application and the worker do not run as the database owner
+        run: |
+          . deploy/rec/env.sh
+          test "$(psql "$ADMIN_DATABASE_URL" -qAt -c "SELECT string_agg(DISTINCT usename, ',' ORDER BY usename) FROM pg_stat_activity WHERE datname = 'tender360' AND pid <> pg_backend_pid()")" = tender360_jobs,tender360_web
+      - name: Create the demonstration company, twice
+        run: |
+          deploy/rec/demo.sh "$RUNNER_TEMP/demo"
+          deploy/rec/demo.sh "$RUNNER_TEMP/demo"
+          . deploy/rec/env.sh
+          test "$(psql "$ADMIN_DATABASE_URL" -qAt -c 'SELECT (SELECT count(*) FROM "Company"), (SELECT count(*) FROM "User"), (SELECT count(*) FROM "CompanyMembership"), (SELECT count(*) FROM "KnowledgeContent")')" = '1|3|3|3'
+          test "$(stat -c %a "$RUNNER_TEMP/demo/owner.txt")" = 600
+      - name: Fill the database for the browser tests
+        run: |
+          . deploy/rec/env.sh
+          scripts/pg-schema.sh
+          bunx prisma generate --schema prisma/postgres/schema.prisma
+          E2E_ACCOUNTS_FILE="$RUNNER_TEMP/accounts.json" bun e2e/seed.ts
+          if deploy/rec/demo.sh "$RUNNER_TEMP/demo"; then echo 'The demonstration command accepted a database with other companies'; exit 1; fi
+      - run: bunx playwright install --with-deps chromium
+      - name: Browser tests
+        run: E2E_ACCOUNTS_FILE="$RUNNER_TEMP/accounts.json" bunx playwright test -c e2e/playwright.config.ts
+      - name: Database outage and recovery
+        run: deploy/rec/outage-check.sh
+      - name: Backup, isolated restore and comparison
+        run: deploy/rec/restore-check.sh
+      - if: always()
+        run: docker compose --env-file deploy/rec/.env -f deploy/rec/compose.yml logs --no-color --tail 300 > rec.log || true
+      # Everything here comes from a disposable environment with fictitious accounts.
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rec-evidence
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            test-results/screenshots
+            playwright-report
+            rec.log
+      - if: always()
+        run: docker compose --env-file deploy/rec/.env -f deploy/rec/compose.yml down -v || true

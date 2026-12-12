@@ -27,10 +27,7 @@ jobs:
       DATABASE_URL: postgresql://tender_ci:disposable_ci_only@localhost:5432/tender_ci
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: '1.3.4'
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/install
       - run: |
           mkdir -p "$RUNNER_TEMP/tender-pg"
           sed 's/provider = "sqlite"/provider = "postgresql"/' prisma/schema.prisma > "$RUNNER_TEMP/tender-pg/schema.prisma"
@@ -65,10 +62,7 @@ jobs:
       WORKER_DATABASE_URL: postgresql://tender360_jobs:worker_ci_only@localhost:5432/tender_ci
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: '1.3.4'
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/install
       - name: Apply the versioned migrations and check for drift
         run: |
           scripts/pg-schema.sh

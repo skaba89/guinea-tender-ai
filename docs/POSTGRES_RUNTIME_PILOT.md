@@ -1,2 +1,0 @@
-# PostgreSQL application runtime pilot
-Builds a separate image with a PostgreSQL-generated Prisma client. CI initializes an empty PostgreSQL 16 database and exercises actual HTTP readiness and authentication guard. The disposable CI service uses an elevated role; this is NOT production RLS or migration qualification. Do not deploy the image with a database owner role. Existing SQLite schema remains unchanged. Data transfer, least-privilege app role, full RLS, reconciliation and rollback must be qualified separately. No production deployment.

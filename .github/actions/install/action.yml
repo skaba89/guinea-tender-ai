@@ -1,0 +1,10 @@
+name: Install dependencies
+description: Bun and the locked dependencies, with a bounded retry when the npm registry fails
+runs:
+  using: composite
+  steps:
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: '1.3.4'
+    - shell: bash
+      run: scripts/bun-install.sh
