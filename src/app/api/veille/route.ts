@@ -35,6 +35,7 @@ export async function GET(request: NextRequest) {
         source: true,
       },
       orderBy: { publicationDate: 'desc' },
+      take: 500,
     });
 
     const unreadCount = await db.tender.count({
