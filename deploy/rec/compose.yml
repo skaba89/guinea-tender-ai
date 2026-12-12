@@ -85,6 +85,8 @@ services:
     image: tender360-jobs:rec
     environment:
       DATABASE_URL: postgresql://tender360_jobs:${REC_WORKER_PASSWORD:?}@db:5432/tender360
+      WORKER_DATABASE_URL: postgresql://tender360_jobs:${REC_WORKER_PASSWORD:?}@db:5432/tender360
+      APP_ORIGIN: ${REC_APP_ORIGIN:-http://localhost:3302}
       ENABLE_PUBLISHER_COLLECTION: ${REC_ENABLE_COLLECTION:-false}
       APPROVED_PUBLISHER_SOURCES: ${REC_COLLECTION_SOURCES:-world-bank}
     mem_limit: 512m

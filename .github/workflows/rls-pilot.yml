@@ -77,6 +77,8 @@ jobs:
         run: |
           bunx prisma generate --schema prisma/postgres/schema.prisma
           RLS_TEST_DISPOSABLE_DATABASE=true bun scripts/test-rls-runtime.ts
+      - name: Service tests as the restricted roles
+        run: RLS_TEST_DISPOSABLE_DATABASE=true bun test $(grep -rl test-support/database src --include='*.test.ts')
       - name: Memoir, requirements, financial offers and vault as the restricted role
         env:
           RLS_TEST_DISPOSABLE_DATABASE: 'true'
