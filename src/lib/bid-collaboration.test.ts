@@ -136,3 +136,42 @@ test('two reviewers deciding at the same instant produce one decision and one tr
   expect(results.filter(result => result.status === 'fulfilled').length).toBe(1);
   expect((await auditActions(draft.id)).filter(action => ['bid.approved', 'bid.returned'].includes(action)).length).toBe(1);
 });
+
+test('open points are shown before a decision, do not block it, and are counted in its trace', async () => {
+  const { db, admin } = database, draft = await newDraft(), { companyId } = ids;
+  const write = (sectionKey: string, body: string, status: string, title = '') => admin.bidSection.create({ data: { companyId, bidDraftId: draft.id, sectionKey, title, body, status, updatedBy: ids.author } });
+  await write('understanding', 'Texte relu', 'validated');
+  await write('methodology', 'Texte non relu', 'draft', 'Méthodologie');
+  await write('schedule', '  ', 'draft', 'Planning');
+  const offer = await admin.financialOffer.create({ data: { companyId, bidDraftId: draft.id, title: 'Offre a 918273 GNF', currentVersion: 1, createdBy: ids.author } });
+  await admin.financialOffer.create({ data: { companyId, title: 'Sans candidature', currentVersion: 1, createdBy: ids.author } });
+
+  const read = async (userId: string) => getBidDetail(db, userId, companyId, draft.id);
+  const { points } = await read(ids.author);
+  expect(points).toMatchObject({ unvalidatedSections: ['Méthodologie'], draftOffers: ['Offre a 918273 GNF'], hasDraftOffer: true });
+  expect(points.emptySections).toContain('Planning');
+  expect(points.emptySections).toHaveLength(6);
+  // Without access to the finances: an offer is unfinished, and nothing else.
+  const seen = await read(ids.viewer);
+  expect(seen.points).toMatchObject({ draftOffers: null, hasDraftOffer: true });
+  expect(JSON.stringify(seen)).not.toContain('918273');
+
+  await decide(ids.author, draft.id, 'request_review');
+  const decision = await read(ids.approver);
+  const approve = (revision: string) => reviewBid(db, ids.approver, { companyId, draftId: draft.id, action: 'approve', expectedVersion: decision.draft.version, expectedRevision: revision });
+  // A status alone belongs to the revision: the points read would no longer be the right ones.
+  await admin.financialOffer.update({ where: { id: offer.id }, data: { status: 'validated' } });
+  await expect(approve(decision.revision)).rejects.toThrow('a changé');
+  await admin.financialOffer.update({ where: { id: offer.id }, data: { status: 'draft' } });
+  expect((await approve(decision.revision)).stage).toBe('approved');
+  const trace = (await read(ids.approver)).audit!.find(event => event.action === 'bid.approved')!;
+  expect(JSON.parse(trace.detailsJson)).toMatchObject({ contentRevision: decision.revision, unvalidatedSections: 1, emptySections: 6, draftOffers: 1 });
+});
+
+test('a review is not requested on a content that changed after it was read', async () => {
+  const { db, admin } = database, draft = await newDraft(), { companyId } = ids;
+  const read = await getBidDetail(db, ids.author, companyId, draft.id), request = { companyId, draftId: draft.id, action: 'request_review' as const, expectedVersion: read.draft.version };
+  await admin.financialOffer.create({ data: { companyId, bidDraftId: draft.id, title: 'Offre tardive', currentVersion: 1, createdBy: ids.author } });
+  await expect(reviewBid(db, ids.author, { ...request, expectedRevision: read.revision })).rejects.toThrow('a changé');
+  expect((await reviewBid(db, ids.author, request)).stage).toBe('in_review');
+});
