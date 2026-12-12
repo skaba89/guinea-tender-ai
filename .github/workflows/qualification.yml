@@ -26,10 +26,18 @@ jobs:
           bunx prisma generate --schema prisma/postgres/schema.prisma
           export E2E_ACCOUNTS_FILE="$RUNNER_TEMP/accounts.json"
           bun e2e/seed.ts --notices 2000
+          # The limits of the demonstration (deploy/demo/compose.yml), without swap.
+          docker update --memory 512m --memory-swap 512m tender360-rec-app-1
+          docker update --memory 256m --memory-swap 256m tender360-rec-db-1
           bun e2e/load.ts --users 5 --seconds 10 > /dev/null
           bun e2e/load.ts --users 50 --seconds 60 --out load.json
       - if: always()
-        run: docker stats --no-stream; docker compose --env-file deploy/rec/.env -f deploy/rec/compose.yml logs --no-color --tail 60 app
+        run: |
+          for service in app db worker; do
+            docker exec "tender360-rec-$service-1" sh -c 'echo "$1: peak $(($(cat /sys/fs/cgroup/memory.peak) / 1048576)) MiB, $(grep oom_kill /sys/fs/cgroup/memory.events | head -1)"' sh "$service"
+          done
+          docker stats --no-stream
+          docker compose --env-file deploy/rec/.env -f deploy/rec/compose.yml logs --no-color --tail 60 app
       - name: Known vulnerabilities of the web image
         if: always()
         run: |
