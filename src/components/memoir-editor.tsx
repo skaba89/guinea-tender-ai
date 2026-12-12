@@ -20,6 +20,7 @@ import { api, ApiError, errorMessage, withQuery } from '@/lib/api-client';
 import type { SectionCitation, SectionView } from '@/lib/bid-sections';
 import { rememberDraft, withDraft } from '@/lib/draft-address';
 import { knowledgeKindLabels, type KnowledgeKind } from '@/lib/knowledge-kinds';
+import { confirmLoss, useUnsavedGuard } from '@/lib/unsaved-guard';
 import { unverifiedSentences } from '@/lib/memoir-claims';
 import type { Memoir } from '@/lib/memoir-workspace';
 import { cn } from '@/lib/utils';
@@ -167,7 +168,7 @@ function Editor({ companyId, memoir, section, working, onWorking, onSaved }: { c
   );
 }
 
-function MemoirWorkspace({ companyId, draftId }: { companyId: string; draftId: string }) {
+function MemoirWorkspace({ companyId, draftId, onUnsaved }: { companyId: string; draftId: string; onUnsaved: (unsaved: boolean) => void }) {
   const { can } = useCompany();
   const client = useQueryClient();
   const key = ['memoir', companyId, draftId];
@@ -175,12 +176,11 @@ function MemoirWorkspace({ companyId, draftId }: { companyId: string; draftId: s
   const [active, setActive] = useState('understanding');
   const [working, setWorking] = useState<Record<string, Working>>({});
   const unsaved = Object.keys(working).length;
+  // Changing section loses nothing: each text is kept in `working`. Leaving the bid does.
   useEffect(() => {
-    if (unsaved === 0) return;
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [unsaved]);
+    onUnsaved(unsaved > 0);
+    return () => onUnsaved(false);
+  }, [unsaved, onUnsaved]);
 
   if (memoir.isPending) return <LoadingState />;
   if (memoir.isError) return <QueryError error={memoir.error} retry={memoir.refetch} />;
@@ -214,6 +214,8 @@ function MemoirWorkspace({ companyId, draftId }: { companyId: string; draftId: s
 export function MemoirEditor({ initialDraftId }: { initialDraftId: string }) {
   const { companyId } = useCompany();
   const [chosen, setChosen] = useState(initialDraftId);
+  const [unsaved, setUnsaved] = useState(false);
+  useUnsavedGuard(unsaved);
   const drafts = useQuery({ queryKey: ['drafts', companyId], queryFn: ({ signal }) => api<{ id: string; title: string; stage: string }[]>(withQuery('/api/bids/drafts', { companyId }), { signal }) });
   const current = drafts.data?.find(draft => draft.id === chosen)?.id ?? drafts.data?.[0]?.id;
   return (
@@ -222,8 +224,8 @@ export function MemoirEditor({ initialDraftId }: { initialDraftId: string }) {
       {drafts.isPending ? <LoadingState /> : drafts.isError ? <QueryError error={drafts.error} retry={drafts.refetch} /> : current === undefined ? (
         <EmptyState icon={FolderKanban} title="Aucune candidature">Créez une candidature depuis une opportunité pour rédiger son mémoire.</EmptyState>
       ) : <>
-        <div className="max-w-xl space-y-1.5"><Label htmlFor="memoir-draft">Candidature</Label><NativeSelect id="memoir-draft" value={current} onChange={event => { setChosen(event.target.value); rememberDraft(event.target.value); }}>{drafts.data.map(draft => <option key={draft.id} value={draft.id}>{draft.title}</option>)}</NativeSelect></div>
-        <MemoirWorkspace key={current} companyId={companyId} draftId={current} />
+        <div className="max-w-xl space-y-1.5"><Label htmlFor="memoir-draft">Candidature</Label><NativeSelect id="memoir-draft" value={current} onChange={event => { if (unsaved && !confirmLoss()) return; setChosen(event.target.value); rememberDraft(event.target.value); }}>{drafts.data.map(draft => <option key={draft.id} value={draft.id}>{draft.title}</option>)}</NativeSelect></div>
+        <MemoirWorkspace key={current} companyId={companyId} draftId={current} onUnsaved={setUnsaved} />
       </>}
     </WorkspacePage>
   );
