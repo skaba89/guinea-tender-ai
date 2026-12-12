@@ -1,0 +1,141 @@
+# Client demonstration behind a shared reverse proxy. Driven by deploy/demo/demo.sh.
+# No published port. Only the web server joins the proxy network; everything else
+# stays on a network without any route to the outside.
+# The service names are long on purpose: they become DNS names on the shared network,
+# where "web" or "db" could designate the container of another project.
+name: tender360-demo
+
+x-service: &service
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 256
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+x-task: &task
+  profiles: [task]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 384m
+  networks: [data]
+  logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
+
+services:
+  tender360-demo-db:
+    <<: *service
+    image: postgres:16
+    user: postgres
+    environment:
+      POSTGRES_USER: tender360_owner
+      POSTGRES_PASSWORD: ${DEMO_OWNER_PASSWORD:?}
+      POSTGRES_DB: tender360
+    command: ["postgres", "-c", "shared_buffers=96MB", "-c", "max_connections=50"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    networks: [data]
+    mem_limit: 384m
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "tender360_owner", "-d", "tender360"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+
+  tender360-web:
+    <<: *service
+    image: tender360-demo-web:${TENDER360_RELEASE:?}
+    environment:
+      DATABASE_URL: postgresql://tender360_web:${DEMO_WEB_PASSWORD:?}@tender360-demo-db:5432/tender360?connection_limit=10
+      APP_ORIGIN: ${APP_ORIGIN:?}
+      ENABLE_PILOT_LOGIN: "true"
+      TRUST_PROXY_CLIENT_IP: "true"
+      NO_INDEX: "true"
+      MFA_ENCRYPTION_KEY_HEX: ${DEMO_MFA_KEY:?}
+      LOGIN_RATE_KEY_HEX: ${DEMO_LOGIN_RATE_KEY:?}
+      VAULT_STORAGE_ROOT: /data/vault
+      VAULT_KEYS: demo:${DEMO_VAULT_KEY:?}
+      VAULT_CURRENT_KEY: demo
+      # Every real provider stays off: no key is given, and the switches say no.
+      ENABLE_DAO_AI: "false"
+      ENABLE_DAO_GATEWAY_OCR: "false"
+      ENABLE_TENDER_CLASSIFIER: "false"
+      ENABLE_DSIG_WRITING_PREVIEW: "false"
+    volumes: ["vault:/data/vault"]
+    networks:
+      data:
+      edge: { aliases: [tender360-web] }
+    mem_limit: 768m
+    depends_on:
+      tender360-demo-db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "bun", "-e", "const r=await fetch('http://127.0.0.1:3000/api/ready');if(!r.ok)process.exit(1)"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+
+  tender360-demo-worker:
+    <<: *service
+    image: tender360-demo-jobs:${TENDER360_RELEASE:?}
+    environment:
+      DATABASE_URL: postgresql://tender360_jobs:${DEMO_WORKER_PASSWORD:?}@tender360-demo-db:5432/tender360?connection_limit=5
+      # No route to the internet from here: see the collect task.
+      ENABLE_PUBLISHER_COLLECTION: "false"
+    networks: [data]
+    mem_limit: 384m
+    depends_on:
+      tender360-demo-db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "bun", "scripts/worker.ts", "--health"]
+      interval: 30s
+      timeout: 10s
+      retries: 4
+
+  # Tasks: run once by demo.sh, never started by "up".
+  migrate:
+    <<: *task
+    image: tender360-demo-jobs:${TENDER360_RELEASE:?}
+    command: ["bunx", "prisma", "migrate", "deploy", "--schema", "prisma/postgres/schema.prisma"]
+    environment:
+      DATABASE_URL: postgresql://tender360_owner:${DEMO_OWNER_PASSWORD:?}@tender360-demo-db:5432/tender360
+
+  roles:
+    <<: *task
+    image: postgres:16
+    user: postgres
+    entrypoint: ["sh", "-c", "exec psql -q -h tender360-demo-db -U tender360_owner -d tender360 -v app_password=\"$$WEB_PASSWORD\" -v worker_password=\"$$WORKER_PASSWORD\" -f /create-runtime-roles.sql"]
+    environment:
+      PGPASSWORD: ${DEMO_OWNER_PASSWORD:?}
+      WEB_PASSWORD: ${DEMO_WEB_PASSWORD:?}
+      WORKER_PASSWORD: ${DEMO_WORKER_PASSWORD:?}
+    volumes: ["../../scripts/create-runtime-roles.sql:/create-runtime-roles.sql:ro"]
+
+  accounts:
+    <<: *task
+    image: tender360-demo-jobs:${TENDER360_RELEASE:?}
+    user: ${DEMO_UID:-1000}:${DEMO_GID:-1000}
+    command: ["bun", "scripts/create-demo-company.ts", "--accounts-dir", "/accounts"]
+    environment:
+      HOME: /tmp
+      DATABASE_URL: postgresql://tender360_web:${DEMO_WEB_PASSWORD:?}@tender360-demo-db:5432/tender360
+      WORKER_DATABASE_URL: postgresql://tender360_jobs:${DEMO_WORKER_PASSWORD:?}@tender360-demo-db:5432/tender360
+      MFA_ENCRYPTION_KEY_HEX: ${DEMO_MFA_KEY:?}
+    volumes: ["${DEMO_HOME:?}/accounts:/accounts"]
+
+  # The only container that can reach the internet, for the time of one collection of
+  # real public notices. Nothing can reach it.
+  collect:
+    <<: *task
+    image: tender360-demo-jobs:${TENDER360_RELEASE:?}
+    command: ["bun", "scripts/collect-publishers.ts"]
+    environment:
+      DATABASE_URL: postgresql://tender360_jobs:${DEMO_WORKER_PASSWORD:?}@tender360-demo-db:5432/tender360
+      WORKER_DATABASE_URL: postgresql://tender360_jobs:${DEMO_WORKER_PASSWORD:?}@tender360-demo-db:5432/tender360
+      ENABLE_PUBLISHER_COLLECTION: "true"
+      APPROVED_PUBLISHER_SOURCES: world-bank
+    networks: [data, outbound]
+
+networks:
+  data: { internal: true }
+  outbound: {}
+  edge: { external: true, name: edge }
+
+volumes:
+  pgdata:
+  vault:
