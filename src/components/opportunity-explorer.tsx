@@ -5,15 +5,18 @@ import Link from 'next/link';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, CheckCircle2, ChevronDown, ExternalLink, FolderPlus, Mail, MailOpen, Search, Star, TriangleAlert } from 'lucide-react';
 import { toast } from 'sonner';
-import { CompanyPage, ErrorMessage, Loading, NativeSelect } from '@/components/company-page';
+import { useCompany } from '@/components/company-context';
+import { NativeSelect } from '@/components/native-select';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { api, ApiError, errorText } from '@/lib/client-api';
+import { ErrorState, LoadingState, PageHeader, WorkspacePage } from '@/components/workspace-ui';
+import { api, ApiError, errorMessage, withQuery } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
+import { workspaceHref, workspacePageExists } from '@/lib/workspace-navigation';
 
 type Status = 'open' | 'closed' | 'cancelled' | 'unknown';
 type Item = {
@@ -25,7 +28,7 @@ type Freshness = {
   sources: { sourceId: string; name: string; homepage: string; note: string; authorized: boolean; lastSeenAt: string | null; status: string }[];
   lastRun: { status: string; finishedAt: string | null } | null;
 };
-type Listing = { items: Item[]; total: number; page: number; pageSize: number; facets: { countries: string[]; noticeTypes: string[] }; freshness: Freshness };
+type Listing = { items: Item[]; total: number; page: number; pageSize: number; truncated: boolean; homeCountry: string; facets: { countries: string[]; noticeTypes: string[] }; freshness: Freshness };
 type Change = { field: string; before: string | null; after: string | null };
 type Detail = {
   observationId: string; identity: string; status: Status; favorite: boolean; read: boolean;
@@ -88,7 +91,7 @@ function Sources({ freshness }: { freshness: Freshness }) {
   );
 }
 
-const emptyFilter = { query: '', status: 'open', country: '', noticeType: '', withinDays: '', mark: 'all', sort: 'deadline' };
+const emptyFilter = { query: '', status: 'open', country: '', noticeType: '', withinDays: '', mark: 'all', sort: 'home' };
 
 function Explorer({ companyId }: { companyId: string }) {
   const client = useQueryClient();
@@ -99,18 +102,18 @@ function Explorer({ companyId }: { companyId: string }) {
   useEffect(() => { const timer = setTimeout(() => { setFilter(current => ({ ...current, query: typed.trim() })); setPage(1); }, 300); return () => clearTimeout(timer); }, [typed]);
   const change = (patch: Partial<typeof emptyFilter>) => { setFilter(current => ({ ...current, ...patch })); setPage(1); };
 
-  const listing = useQuery({ queryKey: ['opportunities', companyId, filter, page], queryFn: ({ signal }) => api<Listing>('/api/opportunities', { query: { companyId, ...filter, page }, signal }), placeholderData: keepPreviousData });
+  const listing = useQuery({ queryKey: ['notices', companyId, filter, page], queryFn: ({ signal }) => api<Listing>(withQuery('/api/opportunities', { companyId, ...filter, page }), { signal }), placeholderData: keepPreviousData });
   const mark = useMutation({
-    mutationFn: (input: { identity: string; favorite?: boolean; read?: boolean }) => api('/api/opportunities/marks', { method: 'POST', json: { companyId, ...input } }),
-    onSuccess: () => { client.invalidateQueries({ queryKey: ['opportunities', companyId] }); client.invalidateQueries({ queryKey: ['opportunity', companyId] }); },
-    onError: error => toast.error(errorText(error)),
+    mutationFn: (input: { identity: string; favorite?: boolean; read?: boolean }) => api('/api/opportunities/marks', { method: 'POST', body: { companyId, ...input } }),
+    onSuccess: () => { client.invalidateQueries({ queryKey: ['notices', companyId] }); client.invalidateQueries({ queryKey: ['opportunity', companyId] }); },
+    onError: error => toast.error(errorMessage(error)),
   });
   function open(item: { identity: string; read?: boolean }) {
     setOpened(item.identity);
     if (item.read === false) mark.mutate({ identity: item.identity, read: true });
   }
 
-  const data = listing.data;
+  const data = listing.data, homeCountry = data?.homeCountry;
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   return (
     <div className="space-y-4">
@@ -123,13 +126,13 @@ function Explorer({ companyId }: { companyId: string }) {
           <div className="space-y-1"><Label htmlFor="notice-country">Pays</Label><NativeSelect id="notice-country" value={filter.country} onChange={event => change({ country: event.target.value })}><option value="">Tous</option>{data?.facets.countries.map(code => <option key={code} value={code}>{countryNames.of(code) ?? code}</option>)}</NativeSelect></div>
           <div className="space-y-1"><Label htmlFor="notice-deadline">Échéance</Label><NativeSelect id="notice-deadline" value={filter.withinDays} onChange={event => change({ withinDays: event.target.value })}><option value="">Toutes</option><option value="7">Sous 7 jours</option><option value="15">Sous 15 jours</option><option value="30">Sous 30 jours</option></NativeSelect></div>
           <div className="space-y-1"><Label htmlFor="notice-mark">Mon suivi</Label><NativeSelect id="notice-mark" value={filter.mark} onChange={event => change({ mark: event.target.value })}><option value="all">Tous</option><option value="favorite">Mes favoris</option><option value="unread">Non lus</option></NativeSelect></div>
-          <div className="space-y-1"><Label htmlFor="notice-sort">Trier par</Label><NativeSelect id="notice-sort" value={filter.sort} onChange={event => change({ sort: event.target.value })}><option value="deadline">Date limite</option><option value="published">Publication</option><option value="relevance">Proximité avec le profil</option></NativeSelect></div>
+          <div className="space-y-1"><Label htmlFor="notice-sort">Trier par</Label><NativeSelect id="notice-sort" value={filter.sort} onChange={event => change({ sort: event.target.value })}><option value="home">{homeCountry ? `${countryNames.of(homeCountry) ?? homeCountry} d’abord, puis date limite` : 'Date limite'}</option><option value="deadline">Date limite</option><option value="published">Publication</option><option value="relevance">Proximité avec le profil</option></NativeSelect></div>
         </CardContent>
       </Card>
 
-      {listing.isPending ? <Loading /> : listing.isError ? <ErrorMessage error={listing.error} retry={() => listing.refetch()} /> : data && (
+      {listing.isPending ? <LoadingState /> : listing.isError ? <ErrorState message={errorMessage(listing.error)} onRetry={() => void listing.refetch()} /> : data && (
         <section aria-label="Résultats" className="space-y-3">
-          <p role="status" className="text-muted-foreground text-sm">{data.total} avis</p>
+          <p role="status" className="text-muted-foreground text-sm">{data.total} avis{data.truncated && ' — seuls les avis vus le plus récemment sont proposés'}</p>
           {data.total === 0 && <Card><CardContent className="space-y-3 text-sm"><p>Aucun avis ne correspond à ces critères.</p>{filter.status !== 'all' && <Button variant="outline" size="sm" onClick={() => change({ status: 'all' })}>Inclure les avis clos</Button>}</CardContent></Card>}
           <ul className={cn('space-y-3', listing.isPlaceholderData && 'opacity-60')}>
             {data.items.map(item => (
@@ -158,11 +161,12 @@ function Explorer({ companyId }: { companyId: string }) {
 
 function NoticeSheet({ companyId, identity, onOpen, onClose }: { companyId: string; identity: string | null; onOpen: (item: { identity: string }) => void; onClose: () => void }) {
   const client = useQueryClient();
-  const detail = useQuery({ queryKey: ['opportunity', companyId, identity], enabled: identity !== null, queryFn: ({ signal }) => api<Detail>('/api/opportunities/detail', { query: { companyId, identity: identity ?? '' }, signal }) });
+  const { can } = useCompany();
+  const detail = useQuery({ queryKey: ['opportunity', companyId, identity], enabled: identity !== null, queryFn: ({ signal }) => api<Detail>(withQuery('/api/opportunities/detail', { companyId, identity: identity ?? '' }), { signal }) });
   const create = useMutation({
-    mutationFn: (notice: Detail) => api<{ id: string }>('/api/bids/drafts', { method: 'POST', json: { companyId, title: notice.observation.title.slice(0, 500), observationId: notice.observationId } }),
-    onSuccess: () => { toast.success('Candidature créée.'); client.invalidateQueries({ queryKey: ['opportunity', companyId, identity] }); },
-    onError: error => toast.error(error instanceof ApiError && error.status === 409 ? 'Cet avis n’est plus ouvert ou vient d’être modifié. Actualisez la page.' : errorText(error)),
+    mutationFn: (notice: Detail) => api<{ id: string }>('/api/bids/drafts', { method: 'POST', body: { companyId, title: notice.observation.title.slice(0, 500), observationId: notice.observationId } }),
+    onSuccess: () => { toast.success('Candidature créée.'); for (const queryKey of [['opportunity', companyId, identity], ['drafts', companyId], ['cockpit', companyId]]) void client.invalidateQueries({ queryKey }); },
+    onError: error => toast.error(error instanceof ApiError && error.status === 409 ? 'Cet avis n’est plus ouvert ou vient d’être modifié. Actualisez la page.' : errorMessage(error)),
   });
   const notice = detail.data, details = notice?.observation.details;
   return (
@@ -170,7 +174,7 @@ function NoticeSheet({ companyId, identity, onOpen, onClose }: { companyId: stri
       <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-xl">
         <SheetHeader className="pr-12"><SheetTitle className="leading-snug break-words">{notice?.observation.title ?? 'Avis'}</SheetTitle><SheetDescription>{notice ? `${notice.observation.externalReference} · ${notice.observation.issuer}` : 'Détail de l’avis'}</SheetDescription></SheetHeader>
         <div className="space-y-6 p-4 pt-0 text-sm">
-          {detail.isPending ? <Loading /> : detail.isError ? <ErrorMessage error={detail.error} retry={() => detail.refetch()} /> : notice && <>
+          {detail.isPending ? <LoadingState /> : detail.isError ? <ErrorState message={errorMessage(detail.error)} onRetry={() => void detail.refetch()} /> : notice && <>
             <div className="flex flex-wrap items-center gap-2"><StatusBadge status={notice.status} />{details?.absentFromSource && <Badge variant="destructive">N’est plus publié par la source</Badge>}</div>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
               {([
@@ -182,9 +186,9 @@ function NoticeSheet({ companyId, identity, onOpen, onClose }: { companyId: stri
             <p className="text-muted-foreground">L’acheteur, les conditions et les pièces du dossier figurent dans l’avis d’origine, qui fait foi.</p>
             <div className="flex flex-wrap gap-2">
               <Button asChild variant="outline"><a href={notice.observation.sourceUrl} target="_blank" rel="noreferrer">Ouvrir l’avis d’origine <ExternalLink aria-hidden="true" /></a></Button>
-              {notice.status === 'open' && <Button disabled={create.isPending} variant={notice.drafts.length > 0 ? 'outline' : 'default'} onClick={() => create.mutate(notice)}><FolderPlus aria-hidden="true" />{create.isPending ? 'Création…' : notice.drafts.length > 0 ? 'Créer une autre candidature' : 'Créer une candidature'}</Button>}
+              {notice.status === 'open' && can('bid:write') && <Button disabled={create.isPending} variant={notice.drafts.length > 0 ? 'outline' : 'default'} onClick={() => create.mutate(notice)}><FolderPlus aria-hidden="true" />{create.isPending ? 'Création…' : notice.drafts.length > 0 ? 'Créer une autre candidature' : 'Créer une candidature'}</Button>}
             </div>
-            {notice.drafts.length > 0 && <section className="space-y-2"><h3 className="font-semibold">Vos candidatures sur cet avis</h3><ul className="space-y-1">{notice.drafts.map(draft => <li key={draft.id}><Link className="underline underline-offset-2" href={`/workspace/bids/${draft.id}`}>{draft.title}</Link></li>)}</ul></section>}
+            {notice.drafts.length > 0 && <section className="space-y-2"><h3 className="font-semibold">Vos candidatures sur cet avis</h3><ul className="space-y-1">{notice.drafts.map(draft => <li key={draft.id}>{workspacePageExists('bids') ? <Link className="underline underline-offset-2" href={`${workspaceHref('bids')}/${draft.id}`}>{draft.title}</Link> : draft.title}</li>)}</ul></section>}
             {notice.similar.length > 0 && <section className="space-y-2"><h3 className="font-semibold">Avis au même intitulé</h3><p className="text-muted-foreground">Possibles republications ou lots : à comparer avant de répondre.</p><ul className="space-y-1">{notice.similar.map(item => <li key={item.identity}><button type="button" className="text-left underline underline-offset-2" onClick={() => onOpen(item)}>{item.externalReference}</button> — {translate(item.noticeType)}, {statusLabels[item.status].toLowerCase()}, {day(item.publishedAt)}</li>)}</ul></section>}
             <section className="space-y-2"><h3 className="font-semibold">Historique des versions collectées</h3>
               <ol className="space-y-3 border-l pl-4">{notice.versions.map(version => (
@@ -203,5 +207,11 @@ function NoticeSheet({ companyId, identity, onOpen, onClose }: { companyId: stri
 }
 
 export function OpportunityExplorer() {
-  return <CompanyPage title="Opportunités" description="Avis de marchés publics collectés auprès de sources autorisées. L’ordre proposé aide à la découverte ; il ne dit rien de votre éligibilité.">{companyId => <Explorer companyId={companyId} />}</CompanyPage>;
+  const { companyId } = useCompany();
+  return (
+    <WorkspacePage>
+      <PageHeader title="Opportunités" description="Avis de marchés publics collectés auprès de sources autorisées. L’ordre proposé aide à la découverte ; il ne dit rien de votre éligibilité." />
+      <Explorer companyId={companyId} />
+    </WorkspacePage>
+  );
 }

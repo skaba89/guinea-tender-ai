@@ -17,7 +17,7 @@ async function main() {
   for (const source of sources) {
     if (!isPublisherSource(source) || !publisherSources[source].authorized) throw new Error(`source not authorized: ${source.slice(0, 40)}`);
   }
-  const countries = list(process.env.COLLECTION_COUNTRIES ?? 'GN');
+  const countries = process.env.COLLECTION_COUNTRIES ? list(process.env.COLLECTION_COUNTRIES) : Object.keys(collectedCountries);
   if (countries.length === 0 || countries.some(country => !Object.hasOwn(collectedCountries, country))) throw new Error(`COLLECTION_COUNTRIES accepts ${Object.keys(collectedCountries).join(', ')}`);
 
   const db = new PrismaClient({ datasourceUrl: process.env.WORKER_DATABASE_URL ?? process.env.DATABASE_URL });

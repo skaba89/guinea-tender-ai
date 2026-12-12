@@ -42,9 +42,15 @@ test('a stale save is refused and returns the server text', async () => {
 test('another company, an unknown draft and an approved draft cannot be written', async () => {
   expect(await code(save({ companyId: other }))).toBe('draft_not_found');
   expect(await code(save({ bidDraftId: 'missing' }))).toBe('draft_not_found');
-  await db.bidDraft.update({ where: { id: draft }, data: { stage: 'approved' } });
-  expect(await code(save({ sectionKey: 'references' }))).toBe('draft_locked');
+  for (const stage of ['in_review', 'approved', 'archived']) {
+    await db.bidDraft.update({ where: { id: draft }, data: { stage } });
+    expect(await code(save({ sectionKey: 'references' }))).toBe('draft_locked');
+  }
   await db.bidDraft.update({ where: { id: draft }, data: { stage: 'drafting' } });
+  // An approval prepared on an earlier reading of the draft must fail: each save moves its version.
+  const before = (await db.bidDraft.findUniqueOrThrow({ where: { id: draft } })).version;
+  await save({ sectionKey: 'human_means', body: 'Deux ingénieurs.' });
+  expect((await db.bidDraft.findUniqueOrThrow({ where: { id: draft } })).version).toBe(before + 1);
 });
 
 test('only approved content of the same company can be cited, word for word', async () => {

@@ -11,7 +11,7 @@ const schema = noticeFilterSchema.extend({ companyId: z.string().trim().min(1).m
 export const GET = readRoute(schema, async ({ companyId, ...filter }, { userId }) => {
   // Authorized first: the catalogue is public data, but this route is for members.
   await withTenant(db, userId, companyId, 'company:read', async () => undefined);
-  const [notices, freshness] = await Promise.all([latestNotices(db), summarizePublisherFreshness(db)]);
-  const result = await withTenant(db, userId, companyId, 'company:read', tx => searchNotices(tx, notices, { companyId, userId }, filter));
+  const [catalog, freshness] = await Promise.all([latestNotices(db), summarizePublisherFreshness(db)]);
+  const result = await withTenant(db, userId, companyId, 'company:read', tx => searchNotices(tx, catalog, { companyId, userId }, filter));
   return { ...result, freshness };
 });

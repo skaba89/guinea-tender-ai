@@ -106,12 +106,18 @@ function claims(body: string, checked: { valid: SectionCitation[]; withdrawn: Se
   ];
 }
 
-/** Locks the draft row, so that a section cannot change while the draft is being approved. */
+/**
+ * Locks the draft row and checks that it is still being written. The version moves too, so
+ * that an approval based on an earlier reading of the draft fails. Returns null on success.
+ */
+export async function lockDraftingBid(tx: TenantTx, companyId: string, bidDraftId: string): Promise<'draft_locked' | 'draft_not_found' | null> {
+  const touched = await tx.bidDraft.updateMany({ where: { id: bidDraftId, companyId, stage: 'drafting' }, data: { version: { increment: 1 } } });
+  if (touched.count === 1) return null;
+  return await tx.bidDraft.findFirst({ where: { id: bidDraftId, companyId }, select: { id: true } }) ? 'draft_locked' : 'draft_not_found';
+}
 async function lockWritableDraft(tx: TenantTx, companyId: string, bidDraftId: string) {
-  const touched = await tx.bidDraft.updateMany({ where: { id: bidDraftId, companyId, stage: { notIn: ['approved', 'archived'] } }, data: { updatedAt: new Date() } });
-  if (touched.count === 1) return;
-  const draft = await tx.bidDraft.findFirst({ where: { id: bidDraftId, companyId }, select: { id: true } });
-  throw new BidSectionError(draft ? 'draft_locked' : 'draft_not_found');
+  const refusal = await lockDraftingBid(tx, companyId, bidDraftId);
+  if (refusal) throw new BidSectionError(refusal);
 }
 
 export type SaveBidSectionInput = z.input<typeof saveSchema>;
