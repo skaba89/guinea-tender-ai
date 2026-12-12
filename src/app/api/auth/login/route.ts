@@ -2,7 +2,7 @@ import { NextRequest,NextResponse } from 'next/server';
 import { z } from 'zod';
 import { db } from '@/lib/db';
 import { readBoundedJson,RequestBodyError } from '@/lib/bounded-json';
-import { reserveLoginAttempt } from '@/lib/login-attempts';
+import { clientNetwork,reserveLogin } from '@/lib/login-attempts';
 import { verifyPassword } from '@/lib/password';
 import { consumeMfaCode } from '@/lib/mfa-repository';
 import { createAuthenticatedSession } from '@/lib/session-repository';
@@ -19,12 +19,13 @@ export async function POST(request:NextRequest){
  const keyHex=process.env.MFA_ENCRYPTION_KEY_HEX||'',rateHex=process.env.LOGIN_RATE_KEY_HEX||'';
  if(!/^[a-fA-F0-9]{64}$/.test(keyHex)||! /^[a-fA-F0-9]{64}$/.test(rateHex)||keyHex.toLowerCase()===rateHex.toLowerCase())return reply({error:'Login unavailable'},503);
  const rateKey=Buffer.from(rateHex,'hex'),email=parsed.data.email.toLowerCase();
- if(!await reserveLoginAttempt(db,'global',rateKey)||!await reserveLoginAttempt(db,'account:'+email,rateKey))return reply({error:'Too many attempts'},429);
+ if(!await reserveLogin(db,email,clientNetwork(request.headers.get('x-forwarded-for')),rateKey))return reply({error:'Too many attempts'},429);
  const user=await db.user.findUnique({where:{email},select:{id:true,passwordCredential:{select:{passwordHash:true}}}});
  const dummy='scrypt-v1:'+'0'.repeat(32)+':'+'0'.repeat(128);
  const valid=await verifyPassword(parsed.data.password,user?.passwordCredential?.passwordHash||dummy);
  if(!user?.passwordCredential||!valid||!await consumeMfaCode(db,user.id,parsed.data.code,Buffer.from(keyHex,'hex')))return invalid();
  const session=await createAuthenticatedSession(db,user.id);
+ await db.loginAttempt.deleteMany({where:{expiresAt:{lt:new Date()}}}).catch(()=>undefined);
  const response=reply({ok:true});setSessionCookie(response,session.token,session.expiresAt);return response;
  }catch(e){if(e instanceof RequestBodyError)return reply({error:e.message},e.status);return reply({error:'Login unavailable'},503)}
 }

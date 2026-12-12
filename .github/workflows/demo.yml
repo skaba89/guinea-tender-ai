@@ -1,0 +1,114 @@
+name: Demonstration deployment
+on:
+  # Started by hand on a commit: also keeps the images, so that the server has no build to run.
+  workflow_dispatch:
+  pull_request:
+    paths: ['deploy/**', 'scripts/**', 'src/**', 'prisma/**', 'package.json', 'bun.lock', '.dockerignore', '.github/workflows/demo.yml']
+# A newer push replaces the run of a pull request.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DEMO_HOME: /tmp/tender360-demo
+      ORIGIN: https://localhost:8443
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
+      - name: Install as described in deploy/demo/README.md
+        run: |
+          docker network create edge
+          deploy/demo/demo.sh configure "$ORIGIN"
+          deploy/demo/demo.sh build
+          deploy/demo/demo.sh deploy
+          deploy/demo/demo.sh accounts
+      - name: Containers are isolated, bounded and restricted
+        run: |
+          test -z "$(docker ps --filter label=com.docker.compose.project=tender360-demo --format '{{.Ports}}' | grep -- '->' || true)"
+          test "$(docker network inspect edge --format '{{range .Containers}}{{.Name}} {{end}}')" = 'tender360-demo-tender360-web-1 '
+          test "$(docker network inspect tender360-demo_data --format '{{.Internal}}')" = true
+          for name in $(docker ps --filter label=com.docker.compose.project=tender360-demo --format '{{.Names}}'); do
+            docker inspect "$name" --format '{{.Name}} user={{.Config.User}} memory={{.HostConfig.Memory}} cap_drop={{.HostConfig.CapDrop}}'
+            test "$(docker exec "$name" id -u)" != 0
+            test "$(docker inspect "$name" --format '{{.HostConfig.CapDrop}}')" = '[ALL]'
+          done
+          if docker exec tender360-demo-tender360-demo-worker-1 bun -e "await fetch('https://example.com', { signal: AbortSignal.timeout(5000) })" 2>/dev/null; then echo 'the worker reaches the internet'; exit 1; fi
+      # Depends on the public service of the World Bank: reported, but not blocking.
+      - name: Collect real notices
+        continue-on-error: true
+        run: |
+          deploy/demo/demo.sh collect
+          docker exec tender360-demo-tender360-demo-db-1 psql -qAt -U tender360_owner -d tender360 -c 'SELECT count(*) || '"' notices, last seen '"' || max("fetchedAt") FROM "TenderObservationVersion"'
+      - name: Put a reverse proxy in front
+        run: |
+          printf '%s\n' "$ORIGIN {" '  tls internal' '  reverse_proxy tender360-web:3000' '}' > "$RUNNER_TEMP/Caddyfile"
+          docker run -d --name proxy --network edge -p 127.0.0.1:8443:8443 -v "$RUNNER_TEMP/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2
+          timeout 60 sh -c 'until curl -fsko /dev/null https://localhost:8443/api/ready; do sleep 1; done'
+      - name: A visitor who exhausts their sign-in attempts blocks only themselves
+        run: |
+          proxy=$(docker inspect proxy --format '{{.NetworkSettings.Networks.edge.IPAddress}}')
+          docker run --rm --network edge -e ORIGIN -e PROXY="$proxy" --entrypoint sh curlimages/curl:8.11.1 -c '
+            for i in $(seq 150); do
+              curl -sk -o /dev/null -w "%{http_code}\n" --resolve "localhost:8443:$PROXY" -H "Origin: $ORIGIN" -H "X-Forwarded-For: 198.51.100.$i" \
+                -H "Content-Type: application/json" -d "{\"email\":\"proprietaire@demonstration.invalid\",\"password\":\"wrong\",\"code\":\"000000\"}" "$ORIGIN/api/auth/login"
+            done' | sort | uniq -c | tee "$RUNNER_TEMP/flood.txt"
+          # 5 tries on the account reach the password check, whatever address the visitor claims.
+          grep -Eq '^ *5 401$' "$RUNNER_TEMP/flood.txt"
+          grep -Eq '^ *145 429$' "$RUNNER_TEMP/flood.txt"
+          NODE_TLS_REJECT_UNAUTHORIZED=0 bun deploy/demo/check.ts "$ORIGIN" "$DEMO_HOME/accounts/owner.txt"
+      - name: Memory, disk and backup time
+        run: |
+          for service in tender360-web tender360-demo-worker tender360-demo-db; do
+            peak=$(docker exec "tender360-demo-$service-1" cat /sys/fs/cgroup/memory.peak)
+            echo "$service: peak $((peak / 1048576)) MiB"
+          done
+          deploy/demo/demo.sh status
+          time deploy/demo/demo.sh backup
+          du -h "$DEMO_HOME"/backups/*/*
+          images="$RUNNER_TEMP/tender360-demo-images-$(git rev-parse HEAD).tar.gz"
+          time deploy/demo/demo.sh export "$images"
+          ls -lh "$images"
+          deploy/demo/demo.sh import "$images"
+          docker system df -v | grep -E 'SHARED|tender360-demo|^postgres' || true
+      - if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with: { name: 'tender360-demo-images-${{ github.sha }}', path: '${{ runner.temp }}/tender360-demo-images-*.tar.gz', compression-level: 0, retention-days: 7, if-no-files-found: error }
+      - name: Backup, reset, restore, update and rollback
+        run: |
+          demo=deploy/demo/demo.sh
+          db() { docker exec tender360-demo-tender360-demo-db-1 psql -qAt -U tender360_owner -d tender360 -c "$1"; }
+          first=$(git rev-parse HEAD)
+          db "INSERT INTO \"LoginAttempt\" VALUES ('marker', 1, now())"
+          docker exec tender360-demo-tender360-web-1 sh -c 'echo marker > /data/vault/marker'
+          secret=$(db 'SELECT md5(string_agg("encryptedSecret", chr(10) ORDER BY "userId")) FROM "MfaFactor"')
+          company=$(db 'SELECT id FROM "Company"')
+          db "INSERT INTO \"User\" (id, email, \"updatedAt\") VALUES ('guest', 'guest@example.invalid', now())"
+          db "INSERT INTO \"CompanyInvitation\" (id, \"companyId\", email, role, \"tokenDigest\", \"invitedBy\", \"expiresAt\", \"acceptedAt\") VALUES ('guest', '$company', 'guest@example.invalid', 'member', 'guest', 'owner', now(), now())"
+          $demo reset
+          test "$(db 'SELECT count(*) FROM "User"')" = 3
+          test "$(db 'SELECT count(*) FROM "Company"')" = 1
+          test "$(db 'SELECT id FROM "Company"')" != "$company"
+          test "$(db 'SELECT md5(string_agg("encryptedSecret", chr(10) ORDER BY "userId")) FROM "MfaFactor"')" = "$secret"
+          test "$(db "SELECT count(*) FROM \"LoginAttempt\"")" = 0
+          if docker exec tender360-demo-tender360-web-1 test -e /data/vault/marker; then exit 1; fi
+          $demo restore "$(ls -d "$DEMO_HOME"/backups/* | tail -1)"
+          test "$(db 'SELECT id FROM "Company"')" = "$company"
+          test "$(db "SELECT count(*) FROM \"LoginAttempt\" WHERE id = 'marker'")" = 1
+          docker exec tender360-demo-tender360-web-1 grep -q marker /data/vault/marker
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q --allow-empty -m 'Next release'
+          $demo build && $demo deploy
+          test "$(cat "$DEMO_HOME/release")" = "$(git rev-parse HEAD)"
+          $demo rollback
+          test "$(docker inspect tender360-demo-tender360-web-1 --format '{{.Config.Image}}')" = "tender360-demo-web:$first"
+          curl -fsk "$ORIGIN/api/ready"
+          db "INSERT INTO \"Company\" (id, \"legalName\", country, \"profileJson\", \"updatedAt\") VALUES ('x', 'Another company', 'GN', '{}', now())"
+          if $demo reset; then echo 'reset accepted a database with another company'; exit 1; fi
+          test "$(db 'SELECT count(*) FROM "Company"')" = 2
+          $demo status
+      - if: failure()
+        run: docker ps -a; deploy/demo/demo.sh logs || true

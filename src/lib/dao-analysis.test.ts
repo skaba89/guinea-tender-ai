@@ -7,7 +7,7 @@ import { GET as detail } from '../app/api/dao/analyses/detail/route';
 import { POST as review } from '../app/api/dao/analyses/review/route';
 import { GET as list, POST as upload } from '../app/api/dao/analyses/route';
 import { POST as step } from '../app/api/dao/analyses/step/route';
-import { analyseNextBatch, DaoAnalysisError, deleteAnalysis, readPage, reviewRequirements, storeReadPages } from './dao-analysis';
+import { analyseNextBatch, DaoAnalysisError, deleteAnalysis, pastePage, readPage, reviewRequirements, storeReadPages } from './dao-analysis';
 import { GatewayError, type GatewayAnswer } from './dsig-gateway';
 import { withCompanyScope } from './tenant-scope';
 import { openTestDatabase } from '../test-support/database';
@@ -99,7 +99,7 @@ test('a long document arrives in several files, each once, with continuous page 
   const both = await store([page(1, 'Le candidat doit joindre ses statuts.')], { analysisId: stored.id });
   expect(both.pages.map(item => [item.page, item.part])).toEqual([[1, 0], [2, 1]]);
   expect(await code(store(Array.from({ length: 299 }, (_, index) => page(index + 1, 'x')), { analysisId: stored.id }))).toBe('too_many_pages');
-  expect(await withCompanyScope(db, own, tx => readPage(tx, own, stored.id, 2))).toEqual({ page: 2, text: 'Le candidat doit joindre ses statuts.' });
+  expect(await withCompanyScope(db, own, tx => readPage(tx, own, stored.id, 2))).toEqual({ page: 2, text: 'Le candidat doit joindre ses statuts.', remaining: [{ text: 'Le candidat doit joindre ses statuts.', title: 'Le candidat doit joindre ses statuts.', section: 'administrative', mandatory: 'yes' }] });
 });
 
 test('decisions are human, traced, and refused on a stale screen', async () => {
@@ -145,6 +145,51 @@ test('a document that was not read accepts typed requirements, marked as not com
   const typed = await withCompanyScope(db, own, tx => reviewRequirements(tx, { companyId: own, userId: 'alice', id: stored.id, revision: stored.revision, changes: [], add: { title: 'Caution', section: 'financial', mandatory: 'yes', page: 7, quote: 'Caution de soumission de 2 %.' } }));
   expect(typed.requirements[0]).toMatchObject({ page: 7, compared: false, origin: 'manual' });
   expect(await store([page(1, 'Le candidat doit signer.')], { bytes, analysisId: stored.id })).toMatchObject({ status: 'pending', requirements: [{ compared: false }] });
+});
+
+test('without the reading service, a pasted page is searched and its quotes are compared', async () => {
+  const bytes = new TextEncoder().encode('sans service');
+  const stored = await store([], { bytes });
+  const paste = (number: number, text: string) => withCompanyScope(db, own, tx => pastePage(tx, { companyId: own, userId: 'alice', id: stored.id, page: number, text }));
+  const add = (revision: number, number: number, quote: string) => withCompanyScope(db, own, tx => reviewRequirements(tx, { companyId: own, userId: 'alice', id: stored.id, revision, changes: [], add: { title: 'Ajout', section: 'technical', mandatory: 'yes', page: number, quote } }));
+  await paste(4, 'Le candidat doit joindre ses statuts. Le bureau est ouvert le lundi.');
+  const second = await paste(2, 'Le candidat doit signer son offre.');
+  expect(second).toMatchObject({ status: 'manual', engine: 'rules', metrics: { modelCalls: 0 } });
+  expect(second.pages.map(item => item.page)).toEqual([2, 4]);
+  expect(second.requirements.map(item => [item.page, item.quote, item.review, item.compared, item.origin])).toEqual([
+    [4, 'Le candidat doit joindre ses statuts.', 'pending', true, 'rule'], [2, 'Le candidat doit signer son offre.', 'pending', true, 'rule'],
+  ]);
+  const fixed = await paste(2, 'Le candidat doit signer et dater son offre.');
+  expect(fixed.requirements.filter(item => item.page === 2).map(item => item.quote)).toEqual(['Le candidat doit signer et dater son offre.']);
+  expect(await code(add(fixed.revision, 2, 'Une phrase absente.'))).toBe('quote_not_found');
+  const typed = await add(fixed.revision, 2, 'dater son offre');
+  expect(typed.requirements.at(-1)).toMatchObject({ page: 2, compared: true });
+  expect(await code(paste(2, 'Autre texte.'))).toBe('page_reviewed');
+  expect((await add(typed.revision, 9, 'Passage d’une page non collée.')).requirements.at(-1)).toMatchObject({ page: 9, compared: false });
+  const read = await store([page(1, 'Le candidat doit fournir un plan.')], { bytes, analysisId: stored.id });
+  expect(read).toMatchObject({ status: 'pending', metrics: { nextBatch: 0 }, pages: [{ page: 1, method: 'text_layer' }] });
+  expect(read.requirements.map(item => item.review)).toEqual(['validated', 'validated']);
+  expect(await code(paste(1, 'x'))).toBe('read_automatically');
+});
+
+test('what the search left aside is counted, proposed word for word and added only by a person', async () => {
+  const stored = await store([page(1, 'Le candidat doit signer son offre. Garantie  de deux ans\nsur les pièces. Le bureau ouvre le lundi.'), page(2, 'Deux camions de dix tonnes.')]);
+  const ready = await analyseNextBatch(db, scope(stored.id), { useModel: false });
+  expect(ready.requirements).toHaveLength(1);
+  expect(ready.pages.map(item => item.remaining)).toEqual([2, 1]);
+  const open = () => withCompanyScope(db, own, tx => readPage(tx, own, stored.id, 1));
+  const [passage, other] = (await open()).remaining;
+  expect(passage).toEqual({ text: 'Garantie de deux ans sur les pièces.', title: 'Garantie de deux ans sur les pièces.', section: 'administrative', mandatory: 'unknown' });
+  const review = (revision: number, change: object) => withCompanyScope(db, own, tx => reviewRequirements(tx, { companyId: own, userId: 'alice', id: stored.id, revision, changes: [], ...change }));
+  const added = await review(ready.revision, { add: { title: passage.title, section: 'technical', mandatory: 'yes', page: 1, quote: passage.text } });
+  expect(added.requirements.at(-1)).toMatchObject({ page: 1, quote: passage.text, section: 'technical', origin: 'manual', compared: true });
+  expect(added.pages.map(item => item.remaining)).toEqual([1, 1]);
+  expect((await open()).remaining.map(item => item.text)).toEqual([other.text]);
+  // A rejected requirement has been read by a person; a partial quote leaves its passage to browse.
+  const rejected = await review(added.revision, { changes: [{ id: ready.requirements[0].id, review: 'rejected' }] });
+  expect(rejected.pages[0].remaining).toBe(1);
+  const partial = await review(rejected.revision, { add: { title: 'Camions', section: 'technical', mandatory: 'yes', page: 2, quote: 'Deux camions' } });
+  expect(partial.pages[1].remaining).toBe(1);
 });
 
 test('requirements are frozen with the bid they belong to', async () => {

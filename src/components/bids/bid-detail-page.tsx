@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ExternalLink, TriangleAlert } from 'lucide-react';
 import { useCompany } from '@/components/company-context';
 import { QueryError } from '@/components/form-parts';
+import { KeepOfflineButton } from '@/components/offline/keep-offline-button';
 import { Badge } from '@/components/ui/badge';
 import { LoadingState, PageHeader, WorkspacePage } from '@/components/workspace-ui';
 import { api } from '@/lib/api-client';
@@ -52,6 +53,7 @@ function Detail({ companyId, detail, reload }: { companyId: string; detail: BidD
           )}
         </section>
       )}
+      <KeepOfflineButton userId={detail.me.userId} companyId={companyId} draftId={draft.id} />
       <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="min-w-0 space-y-6">
           <TasksPanel {...panel} />

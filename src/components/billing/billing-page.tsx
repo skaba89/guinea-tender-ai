@@ -15,8 +15,8 @@ import { api } from '@/lib/api-client';
 import { formatAmount, formatDay, formatInstant, planLabels } from '@/lib/labels';
 
 type Price = { plan: string; months: number; amountMinor: string };
-type Invoice = { id: string; number: string; plan: string; months: number; currency: string; amountMinor: string; status: string; dueOn: string; paidAt: string | null; createdAt: string };
-type Billing = { prices: { currency: string; paymentDays: number; prices: Price[] } | null; invoices: Invoice[] };
+type Invoice = { id: string; number: string; plan: string; months: number; currency: string; amountMinor: string; status: string; dueOn: string; paidAt: string | null; createdAt: string; transactions: { provider: string; providerReference: string; status: string }[] };
+type Billing = { prices: { currency: string; paymentDays: number; prices: Price[] } | null; sandbox: boolean; invoices: Invoice[] };
 
 const invoiceLabels: Record<string, string> = { open: 'À régler', paid: 'Payée', expired: 'Échue', cancelled: 'Annulée' };
 const statusOf = (invoice: Invoice) => invoice.status === 'open' && invoice.dueOn < new Date().toISOString().slice(0, 10) ? 'expired' : invoice.status;
@@ -37,12 +37,12 @@ function Invoices({ userId }: { userId: string }) {
   const billing = useQuery({ queryKey: ['billing', userId, companyId], queryFn: ({ signal }) => api<Billing>(`/api/billing?companyId=${encodeURIComponent(companyId)}`, { signal }) });
   if (billing.isPending) return <LoadingState />;
   if (billing.isError) return <QueryError error={billing.error} retry={billing.refetch} />;
-  const { prices, invoices } = billing.data;
+  const { prices, sandbox, invoices } = billing.data;
 
   return (
     <>
       <Panel title="Renouveler ou changer de formule">
-        {prices ? <RenewalForm companyId={companyId} prices={prices.prices} currency={prices.currency} reload={billing.refetch} />
+        {prices ? <RenewalForm companyId={companyId} prices={prices.prices} currency={prices.currency} sandbox={sandbox} reload={billing.refetch} />
           : <p className="text-sm text-muted-foreground">Les tarifs ne sont pas encore publiés. La souscription et le renouvellement se font auprès de DSIG Consulting.</p>}
       </Panel>
       <Panel title="Factures">
@@ -53,6 +53,7 @@ function Invoices({ userId }: { userId: string }) {
                 <div className="min-w-0">
                   <p className="font-medium">{planLabels[invoice.plan] ?? invoice.plan} · {invoice.months} mois</p>
                   <p className="break-words text-muted-foreground">{invoice.number} · demandée le {formatInstant(invoice.createdAt)}</p>
+                  {sandbox && <SandboxPayment companyId={companyId} invoice={invoice} reload={billing.refetch} />}
                 </div>
                 <div className="space-y-1 sm:text-right">
                   <p className="font-medium tabular-nums">{formatAmount(invoice.amountMinor, invoice.currency)}</p>
@@ -67,7 +68,22 @@ function Invoices({ userId }: { userId: string }) {
   );
 }
 
-function RenewalForm({ companyId, prices, currency, reload }: { companyId: string; prices: Price[]; currency: string; reload: () => Promise<unknown> }) {
+const paymentLabels: Record<string, string> = { initiated: 'Paiement simulé en attente de confirmation', succeeded: 'Paiement simulé confirmé', failed: 'Paiement simulé refusé', review: 'Paiement simulé à examiner' };
+
+/** Shown only on a local installation where the sandbox is enabled. */
+function SandboxPayment({ companyId, invoice, reload }: { companyId: string; invoice: Invoice; reload: () => Promise<unknown> }) {
+  const { busy, error, run } = useAction(reload);
+  const payment = invoice.transactions[0];
+  return (
+    <div className="mt-2 space-y-2">
+      {payment && <p className="break-all text-muted-foreground">{paymentLabels[payment.status] ?? payment.status} · {payment.providerReference}</p>}
+      {statusOf(invoice) === 'open' && (!payment || payment.status === 'failed') && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api('/api/billing/payments', { method: 'POST', body: { companyId, invoiceId: invoice.id } }))}>Simuler un paiement</Button>}
+      <FormError message={error} />
+    </div>
+  );
+}
+
+function RenewalForm({ companyId, prices, currency, sandbox, reload }: { companyId: string; prices: Price[]; currency: string; sandbox: boolean; reload: () => Promise<unknown> }) {
   const [choice, setChoice] = useState(0);
   const { busy, error, run } = useAction(reload);
 
@@ -87,7 +103,7 @@ function RenewalForm({ companyId, prices, currency, reload }: { companyId: strin
         </div>
         <Button type="submit" disabled={busy}>Demander la facture</Button>
       </div>
-      <p className="text-sm text-muted-foreground">La demande crée une facture. Aucun paiement en ligne n’est proposé pour le moment : le règlement se fait auprès de DSIG Consulting, et l’abonnement n’est prolongé qu’une fois le paiement confirmé.</p>
+      <p className="text-sm text-muted-foreground">La demande crée une facture. {sandbox ? 'Bac à sable local : le paiement est simulé, aucun argent ne circule.' : 'Aucun paiement en ligne n’est proposé pour le moment : le règlement se fait auprès de DSIG Consulting.'} L’abonnement n’est prolongé qu’une fois le paiement confirmé.</p>
       <FormError message={error} />
     </form>
   );

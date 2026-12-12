@@ -11,5 +11,7 @@ export async function POST(request:NextRequest) {
   if(token) await revokeSession(db,token);
   const response=NextResponse.json({ok:true},{headers:{'Cache-Control':'no-store'}});
   clearSessionCookie(response);
+  // Offline copies belong to the person who leaves: IndexedDB, caches and the service worker go too.
+  response.headers.set('Clear-Site-Data','"storage"');
   return response;
 }
