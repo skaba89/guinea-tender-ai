@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import localFont from 'next/font/local';
+import { connection } from 'next/server';
 import './globals.css';
 import { QueryProvider } from '@/components/providers';
 
@@ -12,7 +13,9 @@ export const metadata: Metadata = {
   authors: [{ name: 'DSIG Consulting' }],
 };
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  // Rendered per request: a page built in advance could not carry the script nonce.
+  await connection();
   return (
     <html lang="fr" className={geist.variable}>
       <body className="bg-background text-foreground antialiased">
