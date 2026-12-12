@@ -70,7 +70,8 @@ services:
     depends_on:
       roles: { condition: service_completed_successfully }
     healthcheck:
-      test: ["CMD", "bun", "-e", "const r=await fetch('http://127.0.0.1:3000/api/ready');if(!r.ok)process.exit(1)"]
+      # A page too: the API can answer while the pages do not.
+      test: ["CMD", "node", "-e", "Promise.all(['/api/ready','/login'].map(p=>fetch('http://127.0.0.1:3000'+p))).then(all=>process.exit(all.every(r=>r.ok)?0:1),()=>process.exit(1))"]
       interval: 5s
       timeout: 4s
       retries: 12
