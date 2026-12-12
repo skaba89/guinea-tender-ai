@@ -1,14 +1,9 @@
-import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
+import type { Metadata } from 'next';
 import { VaultPage } from '@/components/vault-page';
-import { db } from '@/lib/db';
-import { SESSION_COOKIE } from '@/lib/session-http';
-import { resolveSession } from '@/lib/session-repository';
+import { requirePageSession } from '@/lib/page-session';
 
-export const dynamic = 'force-dynamic';
-
+export const metadata: Metadata = { title: 'Coffre administratif' };
 export default async function Page() {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  if (!token || !await resolveSession(db, token)) redirect('/login');
+  await requirePageSession();
   return <VaultPage />;
 }

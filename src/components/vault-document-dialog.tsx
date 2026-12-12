@@ -2,11 +2,12 @@
 
 import { useState, type FormEvent } from 'react';
 import { Loader2 } from 'lucide-react';
-import { ErrorNote, fieldClass } from '@/components/company-page';
+import { NativeSelect } from '@/components/native-select';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ErrorState } from '@/components/workspace-ui';
 import { apiSend, errorMessage } from '@/lib/api-client';
 import { MAX_VAULT_FILE_BYTES, vaultKinds } from '@/lib/vault-kinds';
 import type { VaultDocument } from '@/components/vault-page';
@@ -58,10 +59,10 @@ export function VaultDocumentDialog({ companyId, dialog, onClose, onSaved }: { c
             {mode === 'deposit' && (
               <div className="space-y-2">
                 <Label htmlFor="vault-kind">Type de pièce</Label>
-                <select id="vault-kind" name="kind" required className={fieldClass} defaultValue="">
+                <NativeSelect id="vault-kind" name="kind" required defaultValue="">
                   <option value="" disabled>Choisir</option>
                   {Object.entries(vaultKinds).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
-                </select>
+                </NativeSelect>
               </div>
             )}
             {mode !== 'replace' && <>
@@ -83,7 +84,7 @@ export function VaultDocumentDialog({ companyId, dialog, onClose, onSaved }: { c
               <div className="space-y-2"><Label htmlFor="vault-file">Fichier</Label><Input id="vault-file" name="file" type="file" required accept=".pdf,.png,.jpg,.jpeg,.docx,.xlsx" /></div>
             )}
           </fieldset>
-          <ErrorNote message={error} />
+          {error && <ErrorState message={error} />}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={onClose}>Annuler</Button>
             <Button type="submit" disabled={busy}>{busy && <Loader2 className="animate-spin" aria-hidden="true" />}{busy ? 'Envoi en cours' : text.submit}</Button>

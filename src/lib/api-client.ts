@@ -1,4 +1,5 @@
-// Browser side of tenant-route: turns a failed answer into a sentence for the user.
+// Browser calls whose refusal is explained to the user with the sentence sent by the server,
+// plus uploads and downloads. fetch-json stays enough where only the status matters.
 const generic: Record<number, string> = {
   400: 'Informations invalides. Vérifiez les champs.',
   401: 'Votre session a expiré. Reconnectez-vous.',
@@ -8,7 +9,7 @@ const generic: Record<number, string> = {
 };
 const internal = new Set(['Invalid request', 'Forbidden', 'Unauthorized', 'Service unavailable', 'Request too large', 'Invalid JSON', 'Expected JSON', 'Missing body', 'Invalid form', 'Expected a form', 'Missing file']);
 
-export class ApiError extends Error {
+export class RequestFailure extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
@@ -17,12 +18,12 @@ async function call(url: string, init?: RequestInit) {
   try { response = await fetch(url, { cache: 'no-store', ...init }); }
   catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    throw new ApiError(0, 'Serveur injoignable. Vérifiez votre connexion.');
+    throw new RequestFailure(0, 'Serveur injoignable. Vérifiez votre connexion.');
   }
   if (response.ok) return response;
   const body = await response.json().catch(() => null) as { error?: string } | null;
   const message = body?.error && !internal.has(body.error) ? body.error : generic[response.status] ?? 'Service indisponible. Réessayez plus tard.';
-  throw new ApiError(response.status, message);
+  throw new RequestFailure(response.status, message);
 }
 
 export const apiGet = async <T>(url: string, signal?: AbortSignal) => (await call(url, { signal })).json() as Promise<T>;
@@ -41,4 +42,4 @@ export async function apiDownload(url: string, init?: RequestInit) {
   setTimeout(() => URL.revokeObjectURL(objectUrl), 10_000);
 }
 
-export const errorMessage = (error: unknown) => error instanceof ApiError ? error.message : 'Une erreur inattendue est survenue.';
+export const errorMessage = (error: unknown) => error instanceof RequestFailure ? error.message : 'Une erreur inattendue est survenue.';

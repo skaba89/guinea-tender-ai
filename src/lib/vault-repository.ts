@@ -2,7 +2,6 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { recordAudit } from './audit-log';
-import { canAccessCompany } from './company-permissions';
 import { assessAdministrativeInventory, assessDocumentValidity } from './document-validity';
 import { detectFileType, fileTypes, safeFileName } from './file-type';
 import { HttpError } from './tenant-route';
@@ -119,7 +118,6 @@ export async function updateDocument(db: PrismaClient, userId: string, input: z.
 
 export async function listDocuments(db: PrismaClient, userId: string, companyId: string, archived: boolean) {
   return withTenant(db, userId, companyId, 'vault:read', async tx => {
-    const membership = await tx.companyMembership.findUnique({ where: { companyId_userId: { companyId, userId } } });
     const rows = await tx.vaultDocument.findMany({
       where: { companyId, archivedAt: archived ? { not: null } : null },
       orderBy: [{ kind: 'asc' }, { createdAt: 'desc' }], take: 500,
@@ -127,7 +125,6 @@ export async function listDocuments(db: PrismaClient, userId: string, companyId:
     });
     const today = todayInGuinea();
     return {
-      canWrite: canAccessCompany({ userId, companyId, permission: 'vault:write', membership }),
       documents: rows.map(({ companyId: _company, createdBy: _author, ...row }) => ({ ...row, validity: assessDocumentValidity(row, today) })),
     };
   });
