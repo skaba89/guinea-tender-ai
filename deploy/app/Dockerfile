@@ -22,11 +22,13 @@ USER root
 ENV DATABASE_URL=postgresql://build:build@localhost:5432/build
 RUN node node_modules/next/dist/bin/next build && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/
 
+# Served by Node.js: Bun 1.3.4 cannot load the page renderer of Next.js 16.5.
 FROM oven/bun:1.3.4-debian AS runtime
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 COPY --from=build --chown=bun:bun /app/.next/standalone/ ./
 COPY --from=build --chown=bun:bun /app/node_modules/.prisma/ ./node_modules/.prisma/
 USER bun
 EXPOSE 3000
-CMD ["bun", "server.js"]
+CMD ["node", "server.js"]
