@@ -9,6 +9,7 @@ import { tenderObservationSchema } from '../tender-observation';
 import { todayInGuinea } from '../vault-repository';
 import { factoryInputSchema, letterSchema, type FactoryInput } from './input';
 import { documentKindIds, MAX_DOSSIER_PIECES_BYTES } from './kinds';
+import { requirementTotals } from './remarks';
 
 const id = z.string().trim().min(1).max(200);
 export const requestSchema = z.object({
@@ -22,9 +23,6 @@ const storedRequirements = z.array(z.object({
   id: z.string(), page: z.number().int(), quote: z.string(), title: z.string().optional(), mandatory: z.enum(['yes', 'no', 'unknown']).catch('unknown'), review: z.string().optional(),
   compliance: z.enum(['met', 'unmet', 'unknown']).catch('unknown'), evidence: z.object({ label: z.string() }).nullable().catch(null),
 }));
-
-const undecided = (item: { mandatory: string; compliance: string }) => item.mandatory !== 'no' && item.compliance === 'unknown';
-const unmet = (item: { mandatory: string; compliance: string }) => item.mandatory !== 'no' && item.compliance === 'unmet';
 
 async function loadBid(tx: TenantTx, companyId: string, bidDraftId: string) {
   const bid = await tx.bidDraft.findFirst({ where: { id: bidDraftId, companyId }, include: { company: { select: { legalName: true, country: true } }, observation: { select: { payloadJson: true, externalReference: true, provenance: true } } } });
@@ -59,7 +57,7 @@ export async function readPreparation(db: PrismaClient, userId: string, companyI
     return {
       bid: { id: bid.id, title: bid.title, stage: bid.stage, version: bid.version },
       sections: sections.map(({ title, validated, unverified }) => ({ title, validated, unverified })), missingSections,
-      requirements: { total: requirements.length, validated: requirements.filter(item => item.validated).length, undecided: requirements.filter(undecided).length, unmet: requirements.filter(unmet).length, unanswered: requirements.filter(item => item.mandatory !== 'no' && !item.answeredIn.length).length },
+      requirements: requirementTotals(requirements),
     };
   });
   const offers = await withTenant(db, userId, companyId, 'finance:read', tx => tx.financialOffer.findMany({ where: { companyId, bidDraftId }, orderBy: { updatedAt: 'desc' }, take: 50, select: { id: true, title: true, currentVersion: true, status: true } }));
@@ -97,7 +95,7 @@ export async function freezeInput(db: PrismaClient, userId: string, request: Doc
   // A change of section, offer or stage always touches the bid row.
   const { bid, content, approval } = main;
   const after = await withTenant(db, userId, companyId, 'bid:write', tx => loadBid(tx, companyId, bidDraftId));
-  if (after.version !== bid.version || after.stage !== bid.stage || after.updatedAt.getTime() !== bid.updatedAt.getTime()) throw new HttpError(409, 'La candidature vient d’être modifiée. Relancez la production.');
+  if (after.version !== bid.version || after.stage !== bid.stage || after.updatedAt.getTime() !== bid.updatedAt.getTime()) throw new HttpError(409, 'La candidature vient d’être modifiée. Refaites la demande.');
 
   if (kind.startsWith('memoir') && !content.sections.length) throw new HttpError(422, 'Le mémoire technique est vide : rédigez au moins une section.');
   if (kind.startsWith('compliance') && !content.requirements.length) throw new HttpError(422, 'Aucune exigence du DAO n’est rattachée à cette candidature.');

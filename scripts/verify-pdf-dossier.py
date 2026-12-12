@@ -8,6 +8,7 @@ from pypdf import PdfReader
 
 # The approved fixture is checked by default; "draft" as second argument checks the other one.
 draft = sys.argv[2:] == ["draft"]
+internal_folder = "99_Interne_a_retirer/"
 
 
 def text_of(data: bytes) -> str:
@@ -17,13 +18,16 @@ def text_of(data: bytes) -> str:
 with ZipFile(sys.argv[1]) as z:
     assert z.testzip() is None
     names = set(z.namelist())
-    manifest = json.loads(z.read("manifest.json"))
-    assert {entry["path"] for entry in manifest["files"]} == names - {"manifest.json", "SHA256SUMS"}
+    manifest = json.loads(z.read(internal_folder + "manifest.json"))
+    assert {entry["path"] for entry in manifest["files"]} == names - {internal_folder + "manifest.json", internal_folder + "SHA256SUMS", "SHA256SUMS"}
     for entry in manifest["files"]:
         assert hashlib.sha256(z.read(entry["path"])).hexdigest() == entry["sha256"], entry
-    sums = dict(reversed(line.split("  ", 1)) for line in z.read("SHA256SUMS").decode().splitlines())
-    assert set(sums) == names - {"SHA256SUMS"}
-    assert all(hashlib.sha256(z.read(path)).hexdigest() == digest for path, digest in sums.items())
+    # One list per place: the one at the root stays complete once the internal folder is deleted.
+    for folder in ("", internal_folder):
+        sums = dict(reversed(line.split("  ", 1)) for line in z.read(folder + "SHA256SUMS").decode().splitlines())
+        here = {name for name in names if name.startswith(internal_folder) == bool(folder)}
+        assert {folder + path for path in sums} == here - {folder + "SHA256SUMS"}
+        assert all(hashlib.sha256(z.read(folder + path)).hexdigest() == digest for path, digest in sums.items())
 
     states = {entry["path"]: entry["status"] for entry in manifest["files"]}
     produced = [state for state in states.values() if state in ("brouillon", "validé")]

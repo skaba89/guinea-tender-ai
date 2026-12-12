@@ -18,6 +18,7 @@ import type { VaultConfig } from '../vault-keyring';
 import { freezeInput, readPreparation, type DocumentRequest } from './prepare';
 import { ProductionError } from './produce';
 import { remarks } from './remarks';
+import { reportWorkerAlive, WAIT_LIMIT_MS } from './worker-status';
 import { changeDocumentJob, claimDocumentJob, enqueueDocument, expireDocumentOutputs, LEASE_MS, listDocumentJobs, openDocumentOutput, releaseDocumentJob, renewLease, runDocumentJob } from './queue';
 
 let directory: string, db: PrismaClient, storage: VaultConfig, a: string, b: string, bid: string, foreignBid: string;
@@ -76,7 +77,7 @@ test('the frozen content comes from the company, the bid and the permissions of 
   expect(alone.sections.find(section => section.key === 'schedule')).toMatchObject({ validated: false });
   const page = await readPreparation(db, 'member', a, bid);
   expect(page.sections.find(section => section.title === 'Méthodologie')).toMatchObject({ validated: true, unverified: ['Texte validé.'] });
-  expect(remarks({ ...page, pieces: [] }, 'draft').join()).toContain('non validées : Planning');
+  expect(remarks({ ...page, pieces: [] }, 'draft', letter).join()).toContain('non validées : Planning');
   await db.bidDraft.update({ where: { id: bid }, data: { stage: 'drafting' } });
 
   expect(await status(freezeInput(db, 'viewer', ask()))).toBe(403);
@@ -161,6 +162,31 @@ test('a stopping worker gives its job back, altered content is refused, and the 
   for (let count = 0; count < 10; count += 1) await enqueue();
   expect(await status(enqueue())).toBe(429);
   await db.documentJob.updateMany({ where: { status: 'queued' }, data: { status: 'cancelled', finishedAt: new Date() } });
+});
+
+test('a long wait is explained: no worker, or a worker busy with something else', async () => {
+  const root = join(directory, 'shared'), id = await enqueue(), later = (ms: number) => new Date(Date.now() + ms);
+  const seen = async (now: Date) => { const list = await listDocumentJobs(db, 'member', a, root, now); return [list.delay, list.jobs.find(job => job.id === id)!.delayed]; };
+  expect(await seen(new Date())).toEqual([null, false]);
+  expect(await seen(later(WAIT_LIMIT_MS + 1000))).toEqual(['silent', true]);
+  await reportWorkerAlive(root);
+  // Asked more than a minute ago, while the worker has just given a sign of life.
+  await db.documentJob.update({ where: { id }, data: { updatedAt: new Date(Date.now() - WAIT_LIMIT_MS - 1000) } });
+  expect(await seen(new Date())).toEqual(['busy', true]);
+  expect(await seen(later(WAIT_LIMIT_MS + 1000))).toEqual(['silent', true]);
+  expect((await listDocumentJobs(db, 'stranger', b, root)).delay).toBeNull();
+
+  // The worker died while producing: the request is not "in progress" for ever.
+  await claimDocumentJob(db, 'w1');
+  expect(await seen(later(LEASE_MS - 5000))).toEqual([null, false]);
+  expect(await seen(later(LEASE_MS + 5000))).toEqual(['silent', true]);
+  await changeDocumentJob(db, 'member', { companyId: a, jobId: id, action: 'cancel' });
+  expect(await seen(later(LEASE_MS + 5000))).toEqual([null, false]);
+  // A retry starts a new wait.
+  await db.documentJob.update({ where: { id }, data: { updatedAt: new Date(0) } });
+  await changeDocumentJob(db, 'member', { companyId: a, jobId: id, action: 'retry' });
+  expect(await seen(new Date())).toEqual([null, false]);
+  await changeDocumentJob(db, 'member', { companyId: a, jobId: id, action: 'cancel' });
 });
 
 test('produced files and their content are erased after the retention period', async () => {
