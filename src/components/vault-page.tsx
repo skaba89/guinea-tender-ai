@@ -10,7 +10,8 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState, PageHeader, WorkspacePage } from '@/components/workspace-ui';
-import { apiDownload, apiGet, apiSend, errorMessage } from '@/lib/api-client';
+import { api, errorMessage } from '@/lib/api-client';
+import { downloadFile } from '@/lib/file-transfer';
 import { vaultKinds, type VaultKind } from '@/lib/vault-kinds';
 
 type Version = { version: number; fileName: string; mediaType: string; sizeBytes: number; sha256: string; createdAt: string };
@@ -41,7 +42,7 @@ export function VaultPage() {
   const canWrite = can('vault:write');
   const query = useQuery({
     queryKey: ['vault', companyId, archived], enabled: can('vault:read'),
-    queryFn: ({ signal }) => apiGet<{ documents: VaultDocument[] }>(`/api/vault/documents?companyId=${encodeURIComponent(companyId)}&archived=${archived}`, signal),
+    queryFn: ({ signal }) => api<{ documents: VaultDocument[] }>(`/api/vault/documents?companyId=${encodeURIComponent(companyId)}&archived=${archived}`, { signal }),
   });
   const documents = query.data?.documents, reload = () => queryClient.invalidateQueries({ queryKey: ['vault', companyId] });
 
@@ -51,9 +52,9 @@ export function VaultPage() {
     try { await work(); setNotice(done); } catch (reason) { setError(errorMessage(reason)); }
     finally { setBusyId(''); }
   }
-  const download = (document: VaultDocument, version: number) => run(document.id, () => apiDownload(`/api/vault/documents/download?companyId=${encodeURIComponent(companyId)}&documentId=${document.id}&version=${version}`), 'Téléchargement enregistré dans le journal d’audit.');
+  const download = (document: VaultDocument, version: number) => run(document.id, () => downloadFile(`/api/vault/documents/download?companyId=${encodeURIComponent(companyId)}&documentId=${document.id}&version=${version}`), 'Téléchargement enregistré dans le journal d’audit.');
   const toggleArchive = (document: VaultDocument) => run(document.id, async () => {
-    await apiSend('PATCH', '/api/vault/documents', { action: archived ? 'unarchive' : 'archive', companyId, documentId: document.id, expectedUpdatedAt: document.updatedAt });
+    await api('/api/vault/documents', { method: 'PATCH', body: { action: archived ? 'unarchive' : 'archive', companyId, documentId: document.id, expectedUpdatedAt: document.updatedAt } });
     await reload();
   }, archived ? 'Pièce remise en service.' : 'Pièce archivée. Elle reste consultable dans les archives.');
 
