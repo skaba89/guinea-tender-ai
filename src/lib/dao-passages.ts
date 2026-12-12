@@ -6,6 +6,9 @@ export type Passage = { page: number; text: string };
 export type RequirementSection = 'administrative' | 'technical' | 'financial';
 export type Mandatory = 'yes' | 'no' | 'unknown';
 
+/** Spaces and accent encoding do not count when a quote is compared with a page. */
+export const flatText = (value: string) => value.normalize('NFC').replace(/\s+/gu, ' ').trim();
+
 const MAX_PASSAGE = 700;
 const listItem = /^\s*(?:[-–—•▪*]\s|\(?[a-zA-Z]\)|\(?\d{1,3}(?:\.\d{1,3})*[.)]\s|\d{1,3}(?:\.\d{1,3})+\s|(?:article|section|lot|clause|ic|annexe)\s+\S+)/iu;
 

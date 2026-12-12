@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ClipboardPaste, FileSearch, FileUp, ListChecks, Pause, Pencil, Play, Plus, Trash2, TriangleAlert, Undo2, X } from 'lucide-react';
+import { Check, ChevronDown, ClipboardPaste, FileSearch, FileUp, ListChecks, Pause, Pencil, Play, Plus, Trash2, TriangleAlert, Undo2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCompany } from '@/components/company-context';
 import { NativeSelect } from '@/components/native-select';
@@ -16,22 +16,25 @@ import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { EmptyState, ErrorState, LoadingState, PageHeader, Panel, WorkspacePage } from '@/components/workspace-ui';
-import type { DaoRequirement, viewAnalysis } from '@/lib/dao-analysis';
+import type { DaoRequirement, readPage, viewAnalysis } from '@/lib/dao-analysis';
 import { api, ApiError, errorMessage, withQuery } from '@/lib/api-client';
 import { uploadForm } from '@/lib/file-transfer';
+import { cn } from '@/lib/utils';
 
 type Analysis = ReturnType<typeof viewAnalysis>;
 type Listed = { id: string; bidDraftId: string | null; fileName: string; status: string; createdAt: string; pages: number; summary: Analysis['summary'] };
 type Listing = { analyses: Listed[]; services: { reading: boolean; assistant: boolean } };
 type Evidence = { knowledge: { id: string; title: string }[]; vault: { id: string; label: string; expiresOn: string | null }[] };
 type Detail = { analysis: Analysis; evidence: Evidence };
+type PageContent = Awaited<ReturnType<typeof readPage>>;
+type Passage = PageContent['remaining'][number] & { page: number; index: number };
 type Draft = { id: string; title: string; stage: string };
 type Change = { id: string; review?: string; title?: string; section?: string; mandatory?: string; compliance?: string; evidence?: { kind: string; id: string } | null; note?: string };
 
 const sectionLabels: Record<string, string> = { administrative: 'Administratif', technical: 'Technique', financial: 'Financier' };
 const mandatoryLabels: Record<string, string> = { yes: 'Obligatoire', no: 'Facultatif', unknown: 'Caractère à préciser' };
 const statusLabels: Record<string, string> = { manual: 'Saisie manuelle', pending: 'À analyser', analyzing: 'Analyse en cours', review: 'À valider' };
-const originLabels: Record<string, string> = { model: 'Repérée par l’assistant', rule: 'Repérée par mots-clés', both: 'Repérée par l’assistant et par mots-clés', manual: 'Saisie à la main' };
+const originLabels: Record<string, string> = { model: 'Repérée par l’assistant', rule: 'Repérée par mots-clés', both: 'Repérée par l’assistant et par mots-clés', manual: 'Ajoutée à la main' };
 const reasonLabels: Record<string, string> = { gateway_warning: 'lecture incertaine', text_missing: 'aucun texte lu', ocr_confidence_missing: 'qualité de lecture inconnue', ocr_confidence_low: 'lecture de mauvaise qualité' };
 const failureLabels: Record<string, string> = {
   not_configured: 'L’assistant n’est pas configuré.', unavailable: 'L’assistant ne répond pas.', busy: 'L’assistant est occupé.',
@@ -136,8 +139,32 @@ function PasteForm({ companyId, id, next, onPasted, onClose }: { companyId: stri
   );
 }
 
+const usePage = (companyId: string, analysisId: string, page: number, enabled = true) => useQuery({
+  queryKey: ['dao-page', companyId, analysisId, page], enabled,
+  queryFn: ({ signal }) => api<PageContent>(withQuery('/api/dao/analyses/detail', { companyId, id: analysisId, page }), { signal }),
+});
+
+/** What the search left aside on one page. The passages are loaded when the page is opened. */
+function RemainingPage({ companyId, analysisId, page, count, canWrite, initiallyOpen, onAdd }: { companyId: string; analysisId: string; page: number; count: number; canWrite: boolean; initiallyOpen: boolean; onAdd: (passage: Passage) => void }) {
+  const [open, setOpen] = useState(initiallyOpen);
+  const content = usePage(companyId, analysisId, page, open);
+  return (
+    <li className="rounded-lg border">
+      <h3><button type="button" aria-expanded={open} aria-controls={`remaining-${page}`} onClick={() => setOpen(!open)} className="hover:bg-muted flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-sm font-medium focus-visible:outline-2">Page {page}<span className="text-muted-foreground flex items-center gap-2 font-normal">{count} passage{count > 1 ? 's' : ''}<ChevronDown className={cn('size-4', open && 'rotate-180')} aria-hidden="true" /></span></button></h3>
+      <div id={`remaining-${page}`} hidden={!open} className="border-t px-3">
+        {content.isError ? <ErrorState message={errorMessage(content.error)} onRetry={() => void content.refetch()} /> : !content.data ? <LoadingState /> : <ul className="divide-y">{content.data.remaining.map((passage, index) => (
+          <li key={`${index}-${passage.text}`} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+            <p id={`passage-${page}-${index}`} className="min-w-0 text-sm break-words">{passage.text}</p>
+            {canWrite && <Button type="button" size="sm" variant="outline" className="self-start" aria-describedby={`passage-${page}-${index}`} onClick={() => onAdd({ ...passage, page, index })}><Plus aria-hidden="true" />Ajouter comme exigence</Button>}
+          </li>
+        ))}</ul>}
+      </div>
+    </li>
+  );
+}
+
 function PageText({ companyId, analysisId, page, onClose }: { companyId: string; analysisId: string; page: number; onClose: () => void }) {
-  const text = useQuery({ queryKey: ['dao-page', companyId, analysisId, page], queryFn: ({ signal }) => api<{ text: string }>(withQuery('/api/dao/analyses/detail', { companyId, id: analysisId, page }), { signal }) });
+  const text = usePage(companyId, analysisId, page);
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
@@ -149,20 +176,21 @@ function PageText({ companyId, analysisId, page, onClose }: { companyId: string;
 }
 
 type Form = { title: string; section: string; mandatory: string; page: string; quote: string };
-function RequirementForm({ requirement, pages, pending, onSubmit, onClose }: { requirement: DaoRequirement | null; pages: number; pending: boolean; onSubmit: (form: Form) => void; onClose: () => void }) {
-  const [form, setForm] = useState<Form>({ title: requirement?.title ?? '', section: requirement?.section ?? 'administrative', mandatory: requirement?.mandatory ?? 'yes', page: String(requirement?.page ?? ''), quote: requirement?.quote ?? '' });
+function RequirementForm({ requirement, passage, pages, pending, onSubmit, onClose, onClosed }: { requirement: DaoRequirement | null; passage: Passage | null; pages: number; pending: boolean; onSubmit: (form: Form) => void; onClose: () => void; onClosed: () => void }) {
+  const source = requirement ?? (passage && { ...passage, quote: passage.text });
+  const [form, setForm] = useState<Form>({ title: source?.title ?? '', section: source?.section ?? 'administrative', mandatory: source?.mandatory ?? 'yes', page: String(source?.page ?? ''), quote: source?.quote ?? '' });
   const set = (patch: Partial<Form>) => setForm(current => ({ ...current, ...patch }));
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
-      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-xl" onCloseAutoFocus={event => { if (passage) { event.preventDefault(); onClosed(); } }}>
         <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (!pending) onSubmit(form); }}>
-          <DialogHeader><DialogTitle>{requirement ? 'Préciser l’exigence' : 'Ajouter une exigence'}</DialogTitle><DialogDescription>{requirement ? 'La citation et la page restent celles du dossier.' : 'Copiez le passage du dossier mot pour mot et indiquez sa page.'}</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>{requirement ? 'Préciser l’exigence' : 'Ajouter une exigence'}</DialogTitle><DialogDescription>{source ? `La citation et la page restent celles du dossier.${passage ? ' Vérifiez la nature et le caractère proposés.' : ''}` : 'Copiez le passage du dossier mot pour mot et indiquez sa page.'}</DialogDescription></DialogHeader>
           <div className="space-y-1.5"><Label htmlFor="requirement-title">Intitulé</Label><Input id="requirement-title" required maxLength={500} value={form.title} onChange={event => set({ title: event.target.value })} /></div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5"><Label htmlFor="requirement-section">Nature</Label><NativeSelect id="requirement-section" value={form.section} onChange={event => set({ section: event.target.value })}>{Object.entries(sectionLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</NativeSelect></div>
             <div className="space-y-1.5"><Label htmlFor="requirement-mandatory">Caractère</Label><NativeSelect id="requirement-mandatory" value={form.mandatory} onChange={event => set({ mandatory: event.target.value })}>{Object.entries(mandatoryLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</NativeSelect></div>
           </div>
-          {requirement ? <blockquote className="border-l-2 pl-3 text-sm">« {requirement.quote} » <span className="text-muted-foreground">page {requirement.page}</span></blockquote> : <>
+          {source ? <blockquote className="border-l-2 pl-3 text-sm break-words">« {source.quote} » <span className="text-muted-foreground">page {source.page}</span></blockquote> : <>
             <div className="space-y-1.5"><Label htmlFor="requirement-page">Page</Label><Input id="requirement-page" type="number" inputMode="numeric" min={1} max={pages || 300} required value={form.page} onChange={event => set({ page: event.target.value })} className="w-28" /></div>
             <div className="space-y-1.5"><Label htmlFor="requirement-quote">Passage du dossier</Label><Textarea id="requirement-quote" required maxLength={1500} rows={4} value={form.quote} onChange={event => set({ quote: event.target.value })} /></div>
           </>}
@@ -222,10 +250,10 @@ function AnalysisView({ companyId, id, assistant, onDeleted }: { companyId: stri
   const detail = useQuery({ queryKey: key, queryFn: ({ signal }) => api<Detail>(withQuery('/api/dao/analyses/detail', { companyId, id }), { signal }) });
   const [filter, setFilter] = useState('pending');
   const [section, setSection] = useState('');
-  const [form, setForm] = useState<{ requirement: DaoRequirement | null } | null>(null);
+  const [form, setForm] = useState<{ requirement: DaoRequirement | null; passage?: Passage } | null>(null);
   const [page, setPage] = useState<number | null>(null);
   const [pasting, setPasting] = useState(false);
-  const addPart = useRef<HTMLInputElement>(null);
+  const addPart = useRef<HTMLInputElement>(null), passages = useRef<HTMLDivElement>(null);
 
   const update = (analysis: Analysis) => {
     client.setQueryData<Detail>(key, current => current && { ...current, analysis });
@@ -234,7 +262,8 @@ function AnalysisView({ companyId, id, assistant, onDeleted }: { companyId: stri
   const failed = (error: unknown) => { toast.error(errorMessage(error)); if (error instanceof ApiError && error.status === 409) void client.invalidateQueries({ queryKey: key }); };
   const review = useMutation({
     mutationFn: (input: { changes?: Change[]; add?: object }) => api<Analysis>('/api/dao/analyses/review', { method: 'POST', body: { companyId, id, revision: detail.data?.analysis.revision ?? 0, ...input } }),
-    onSuccess: analysis => { update(analysis); setForm(null); }, onError: failed,
+    // The passages are refreshed before the form closes: the keyboard then lands on the next one.
+    onSuccess: async analysis => { update(analysis); await client.invalidateQueries({ queryKey: ['dao-page', companyId, id] }); setForm(null); }, onError: failed,
   });
   const addFile = useMutation({
     mutationFn: (file: File) => { const body = new FormData(); body.set('companyId', companyId); body.set('analysisId', id); body.set('file', file); return uploadForm('/api/dao/analyses', body).then(response => response.json() as Promise<Analysis>); },
@@ -252,6 +281,14 @@ function AnalysisView({ companyId, id, assistant, onDeleted }: { companyId: stri
   const shown = analysis.requirements.filter(item => (filter === 'all' || item.review === filter) && (!section || item.section === section)).sort((a, b) => a.page - b.page);
   const validated = analysis.requirements.filter(item => item.review === 'validated').sort((a, b) => a.section.localeCompare(b.section) || a.page - b.page);
   const busy = review.isPending, unread = analysis.status === 'manual', count = analysis.pages.length;
+  // Counted once the search is over: before that, the pages have simply not been searched.
+  const searched = unread || analysis.status === 'review';
+  const toBrowse = searched ? analysis.pages.filter(item => item.remaining > 0) : [], remaining = toBrowse.reduce((total, item) => total + item.remaining, 0);
+  const remainingText = `${remaining} passage${remaining > 1 ? 's' : ''} non retenu${remaining > 1 ? 's' : ''} à parcourir`;
+  const focusPassage = ({ page: number, index }: Passage) => {
+    const buttons = passages.current?.querySelectorAll<HTMLElement>(`#remaining-${number} button`);
+    (buttons?.[Math.min(index, buttons.length - 1)] ?? passages.current?.querySelector<HTMLElement>('button') ?? passages.current)?.focus();
+  };
 
   return (
     <Panel title={analysis.fileName} description={`${count} page${count > 1 ? 's' : ''} ${unread ? 'collée' : 'lue'}${count > 1 ? 's' : ''} · déposé le ${day(analysis.createdAt)}`}
@@ -267,12 +304,13 @@ function AnalysisView({ companyId, id, assistant, onDeleted }: { companyId: stri
       </div>}>
       <div className="space-y-5">
         <ProgressPanel companyId={companyId} analysis={analysis} assistant={assistant} canWrite={canWrite} onUpdate={update} />
+        {remaining > 0 && <p role="status" className="flex items-start gap-2 text-sm font-medium"><TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden="true" />{remainingText} : la recherche a pu y laisser des exigences.{unread && ' Les pages que vous n’avez pas collées ne sont pas examinées.'}</p>}
         {doubtful.length > 0 && <div className="space-y-2 rounded-lg border border-amber-500/50 p-3 text-sm">
           <p className="flex items-center gap-2 font-medium"><TriangleAlert className="size-4 text-amber-600" aria-hidden="true" />{doubtful.length} page{doubtful.length > 1 ? 's' : ''} à comparer avec l’original</p>
           <ul className="flex flex-wrap gap-x-4 gap-y-1">{doubtful.map(item => <li key={item.page}><button type="button" className="underline underline-offset-2" onClick={() => setPage(item.page)}>Page {item.page}</button> : {reasonLabels[item.reason ?? '']}{item.confidence !== null && ` (${Math.round(item.confidence)} %)`}</li>)}</ul>
         </div>}
         <Tabs defaultValue="requirements">
-          <TabsList><TabsTrigger value="requirements">Exigences ({summary.total})</TabsTrigger><TabsTrigger value="matrix">Matrice de conformité ({summary.validated})</TabsTrigger></TabsList>
+          <TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="requirements">Exigences ({summary.total})</TabsTrigger><TabsTrigger value="remaining">Passages non retenus ({remaining})</TabsTrigger><TabsTrigger value="matrix">Matrice de conformité ({summary.validated})</TabsTrigger></TabsList>
           <TabsContent value="requirements" className="space-y-4 pt-3">
             <div className="flex flex-wrap items-end gap-3">
               <div className="w-44 space-y-1.5"><Label htmlFor="requirement-filter">Afficher</Label><NativeSelect id="requirement-filter" value={filter} onChange={event => setFilter(event.target.value)}><option value="pending">À valider ({summary.pending})</option><option value="validated">Validées ({summary.validated})</option><option value="rejected">Écartées ({summary.rejected})</option><option value="all">Toutes ({summary.total})</option></NativeSelect></div>
@@ -282,16 +320,24 @@ function AnalysisView({ companyId, id, assistant, onDeleted }: { companyId: stri
             {shown.length === 0 ? <p className="text-muted-foreground text-sm">{summary.total === 0 ? 'Aucune exigence relevée pour le moment.' : 'Aucune exigence dans cette sélection.'}</p>
               : <ul className="divide-y">{shown.map(item => <RequirementCard key={item.id} item={item} canWrite={canWrite} pending={busy} readable={analysis.pages.some(read => read.page === item.page)} onChange={change => review.mutate({ changes: [change] })} onEdit={() => setForm({ requirement: item })} onPage={() => setPage(item.page)} />)}</ul>}
           </TabsContent>
+          <TabsContent value="remaining" className="pt-3">
+            <div ref={passages} tabIndex={-1} className="space-y-4 outline-none">
+              {!searched ? <p className="text-muted-foreground text-sm">Lancez ou terminez d’abord la recherche des exigences.</p> : remaining === 0 ? <p className="text-muted-foreground text-sm">{count === 0 ? 'Aucune page à parcourir pour le moment.' : 'Chaque passage des pages examinées figure dans les exigences, validées, écartées ou à valider.'}</p> : <>
+                <p className="text-muted-foreground text-sm">Ces passages n’ont pas été reconnus comme des exigences. Parcourez-les page par page et ajoutez ceux qui en sont.</p>
+                <ul className="space-y-2">{toBrowse.map((item, index) => <RemainingPage key={item.page} companyId={companyId} analysisId={id} page={item.page} count={item.remaining} canWrite={canWrite} initiallyOpen={index === 0} onAdd={passage => setForm({ requirement: null, passage })} />)}</ul>
+              </>}
+            </div>
+          </TabsContent>
           <TabsContent value="matrix" className="space-y-4 pt-3">
             {validated.length === 0 ? <EmptyState icon={ListChecks} title="Aucune exigence validée">La matrice reprend les exigences que vous avez validées.</EmptyState> : <>
-              <p className="text-sm">{summary.unmet > 0 ? <strong className="text-destructive">{summary.unmet} exigence{summary.unmet > 1 ? 's' : ''} obligatoire{summary.unmet > 1 ? 's' : ''} non conforme{summary.unmet > 1 ? 's' : ''}. </strong> : null}{summary.toJustify > 0 ? `${summary.toJustify} à déterminer ou à justifier.` : summary.unmet === 0 ? 'Chaque exigence obligatoire validée est déclarée conforme et justifiée.' : ''}{summary.pending > 0 && ` ${summary.pending} exigence${summary.pending > 1 ? 's' : ''} relevée${summary.pending > 1 ? 's' : ''} reste${summary.pending > 1 ? 'nt' : ''} à valider.`}</p>
+              <p className="text-sm">{summary.unmet > 0 ? <strong className="text-destructive">{summary.unmet} exigence{summary.unmet > 1 ? 's' : ''} obligatoire{summary.unmet > 1 ? 's' : ''} non conforme{summary.unmet > 1 ? 's' : ''}. </strong> : null}{summary.toJustify > 0 ? `${summary.toJustify} à déterminer ou à justifier.` : summary.unmet === 0 ? 'Chaque exigence obligatoire validée est déclarée conforme et justifiée.' : ''}{summary.pending > 0 && ` ${summary.pending} exigence${summary.pending > 1 ? 's' : ''} relevée${summary.pending > 1 ? 's' : ''} reste${summary.pending > 1 ? 'nt' : ''} à valider.`}{remaining > 0 && ` ${remainingText}.`}</p>
               <ul className="divide-y">{validated.map(item => <MatrixRow key={item.id} item={item} evidence={evidence} canWrite={canWrite} pending={busy} onChange={change => review.mutate({ changes: [change] })} />)}</ul>
               <p className="text-muted-foreground text-xs">Cette matrice reprend vos déclarations. Elle ne vaut pas décision d’éligibilité de l’acheteur.</p>
             </>}
           </TabsContent>
         </Tabs>
       </div>
-      {form && <RequirementForm key={form.requirement?.id ?? 'new'} requirement={form.requirement} pages={unread ? 0 : count} pending={busy} onClose={() => setForm(null)}
+      {form && <RequirementForm key={form.requirement?.id ?? 'new'} requirement={form.requirement} passage={form.passage ?? null} onClosed={() => { if (form.passage) focusPassage(form.passage); }} pages={unread ? 0 : count} pending={busy} onClose={() => setForm(null)}
         onSubmit={({ page: number, quote, ...fields }) => review.mutate(form.requirement ? { changes: [{ id: form.requirement.id, ...fields }] } : { add: { ...fields, page: Number(number), quote } })} />}
       {pasting && <PasteForm companyId={companyId} id={id} next={(analysis.pages.at(-1)?.page ?? 0) + 1} onClose={() => setPasting(false)} onPasted={result => { update(result); setPasting(false); const found = result.summary.total - summary.total; toast.success(found > 0 ? `${found} exigence${found > 1 ? 's' : ''} relevée${found > 1 ? 's' : ''}, à valider.` : 'Page enregistrée. Aucune nouvelle exigence repérée : vérifiez la page.'); }} />}
       {page !== null && <PageText companyId={companyId} analysisId={id} page={page} onClose={() => setPage(null)} />}

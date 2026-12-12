@@ -5,7 +5,7 @@ import { recordAudit } from './audit-log';
 import { lockDraftingBid } from './bid-sections';
 import { evaluateCompliance } from './compliance';
 import { validateDaoExtraction } from './dao-extraction';
-import { passageBatches, readSelection, ruleReading, ruleSection, selectionPrompt, type Passage } from './dao-passages';
+import { flatText, passageBatches, readSelection, ruleReading, ruleSection, selectionPrompt, splitPassages, type Passage } from './dao-passages';
 import { gatewayChat, GatewayError, MAX_ANSWER_TOKENS, type GatewayAnswer } from './dsig-gateway';
 import { withCompanyScope, type TenantTx } from './tenant-scope';
 
@@ -84,12 +84,19 @@ const summary = (requirements: readonly DaoRequirement[]) => {
   };
 };
 
+/** Passages of a page that no requirement, pending, validated or rejected, quotes in full. */
+function remainingPassages(page: { page: number; text: string }, requirements: readonly DaoRequirement[]) {
+  const quotes = requirements.filter(item => item.page === page.page).map(item => flatText(item.quote));
+  return splitPassages(page.text).filter(text => !quotes.some(quote => quote.includes(flatText(text))));
+}
+
 export function viewAnalysis(row: DaoAnalysis) {
   const { pages, requirements, metrics } = read(row), { lease, ...figures } = metrics;
   return {
     id: row.id, bidDraftId: row.bidDraftId, fileName: row.fileName, status: row.status, engine: row.engine, model: row.model, errorCode: row.errorCode,
     createdBy: row.createdBy, createdAt: row.createdAt.toISOString(), revision: metrics.revision, running: lease !== null && lease.expiresAt > Date.now(),
-    pages: pages.map(({ text, ...page }) => ({ ...page, characters: text.length })),
+    // `remaining`: passages that nobody has taken as a requirement. They are shown so that the list never looks complete.
+    pages: pages.map(({ text, ...page }) => ({ ...page, characters: text.length, remaining: remainingPassages({ page: page.page, text }, requirements).length })),
     batches: passageBatches(pages).length, metrics: figures, requirements, summary: summary(requirements),
   };
 }
@@ -254,10 +261,9 @@ export async function reviewRequirements(tx: TenantTx, input: { companyId: strin
   }
   if (input.add) {
     const page = pages.find(item => item.page === input.add?.page);
-    const flat = (value: string) => value.normalize('NFC').replace(/\s+/gu, ' ').trim();
     // A page that could not be read leaves nothing to compare with: the requirement says so.
     const compared = Boolean(page?.text.trim());
-    if ((!unreadFile(metrics) && !page) || (compared && !flat(page!.text).includes(flat(input.add.quote)))) throw new DaoAnalysisError('quote_not_found');
+    if ((!unreadFile(metrics) && !page) || (compared && !flatText(page!.text).includes(flatText(input.add.quote)))) throw new DaoAnalysisError('quote_not_found');
     const id = randomUUID();
     byId.set(id, { ...input.add, id, compared, origin: 'manual', review: 'validated', reviewedBy: input.userId, reviewedAt: now, compliance: 'unknown', evidence: null, note: '' });
   }
@@ -296,9 +302,11 @@ export async function pastePage(tx: TenantTx, input: { companyId: string; userId
 
 export async function readPage(tx: TenantTx, companyId: string, id: string, number: number) {
   const row = await tx.daoAnalysis.findFirst({ where: { id, companyId } });
-  const page = row && read(row).pages.find(item => item.page === number);
-  if (!page) throw new DaoAnalysisError('not_found');
-  return { page: page.page, text: page.text };
+  const content = row && read(row), page = content?.pages.find(item => item.page === number);
+  if (!content || !page) throw new DaoAnalysisError('not_found');
+  // The rules only propose a nature and a character. Nothing is added until a person decides.
+  const remaining = remainingPassages(page, content.requirements).map(text => ({ text, title: titleOf(text), section: ruleSection(text), mandatory: ruleReading(text).mandatory }));
+  return { page: page.page, text: page.text, remaining };
 }
 
 /** What may prove a requirement: approved company texts and, for the roles that read it, the vault. */
