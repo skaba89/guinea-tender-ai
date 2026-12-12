@@ -26,7 +26,7 @@ function remarks({ bid, sections, missingSections, requirements }: Preparation, 
   const drafts = sections.filter(section => !section.validated).length, claims = sections.reduce((total, section) => total + section.unverified, 0);
   return [
     ...(bid.stage === 'approved' ? [] : ['Candidature non approuvée : tous les documents porteront la mention « Brouillon ».']),
-    ...(missingSections.length ? [`Mémoire, sections à rédiger : ${missingSections.join(', ')}.`] : []),
+    ...(missingSections.length ? [`Mémoire, sections ${bid.stage === 'approved' ? 'absentes' : 'à rédiger'} : ${missingSections.join(', ')}.`] : []),
     ...(drafts ? [`Mémoire : ${drafts} section(s) non validée(s).`] : []),
     ...(claims ? [`Mémoire : ${claims} affirmation(s) sans source. Elles sont listées dans la fiche de contrôle du dossier.`] : []),
     ...(requirements.total === 0 ? ['Aucune exigence du DAO : pas de matrice de conformité.'] : []),
