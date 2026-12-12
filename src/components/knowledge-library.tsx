@@ -2,9 +2,10 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, FileCheck2, FileWarning, Pencil, Plus, Search, Trash2, Undo2 } from 'lucide-react';
+import { BadgeCheck, BookOpen, FileCheck2, FileWarning, Pencil, Plus, Search, Trash2, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { CompanyPage, ErrorMessage, Loading, NativeSelect } from '@/components/company-page';
+import { useCompany } from '@/components/company-context';
+import { NativeSelect } from '@/components/native-select';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -13,7 +14,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { api, errorText } from '@/lib/client-api';
+import { EmptyState, ErrorState, LoadingState, PageHeader, WorkspacePage } from '@/components/workspace-ui';
+import { errorText, fetchJson, withQuery } from '@/lib/fetch-json';
 import { knowledgeKindLabels, knowledgeKinds, type KnowledgeKind } from '@/lib/knowledge-kinds';
 
 type Content = {
@@ -34,7 +36,7 @@ function ContentForm({ companyId, content, documents, onDone }: { companyId: str
   const [kind, setKind] = useState(content?.kind ?? 'reference');
   const [evidence, setEvidence] = useState(content?.evidenceDocumentId ?? '');
   const save = useMutation({
-    mutationFn: () => api('/api/knowledge/contents', { method: 'POST', json: { companyId, content: { title, text, kind, evidenceDocumentId: evidence || null }, ...(content ? { edit: { id: content.id, updatedAt: content.updatedAt } } : {}) } }),
+    mutationFn: () => fetchJson('/api/knowledge/contents', { method: 'POST', body: { companyId, content: { title, text, kind, evidenceDocumentId: evidence || null }, ...(content ? { edit: { id: content.id, updatedAt: content.updatedAt } } : {}) } }),
     onSuccess: () => { toast.success(content ? 'Contenu modifié. Il doit être approuvé à nouveau.' : 'Contenu ajouté. Il reste à le faire approuver.'); onDone(); },
   });
   return (
@@ -54,7 +56,7 @@ function ContentForm({ companyId, content, documents, onDone }: { companyId: str
         </NativeSelect>
         {documents.length === 0 && <p className="text-muted-foreground text-xs">Aucun document disponible dans le coffre-fort. Le justificatif pourra être ajouté plus tard.</p>}
       </div>
-      {save.isError && <ErrorMessage error={save.error} />}
+      {save.isError && <ErrorState message={errorText(save.error)} />}
       <DialogFooter><Button type="button" variant="outline" onClick={onDone}>Annuler</Button><Button type="submit" disabled={save.isPending}>{save.isPending ? 'Enregistrement…' : 'Enregistrer'}</Button></DialogFooter>
     </form>
   );
@@ -77,7 +79,7 @@ function explain({ action, content }: Pending) {
 function Library({ companyId }: { companyId: string }) {
   const client = useQueryClient();
   const key = ['knowledge', companyId];
-  const library = useQuery({ queryKey: key, queryFn: ({ signal }) => api<Library>('/api/knowledge/contents', { query: { companyId }, signal }) });
+  const library = useQuery({ queryKey: key, queryFn: ({ signal }) => fetchJson<Library>(withQuery('/api/knowledge/contents', { companyId }), { signal }) });
   const [query, setQuery] = useState('');
   const [kind, setKind] = useState('');
   const [state, setState] = useState('');
@@ -85,14 +87,14 @@ function Library({ companyId }: { companyId: string }) {
   const [pending, setPending] = useState<Pending | null>(null);
   const act = useMutation({
     mutationFn: ({ action, content }: Pending) => action === 'delete'
-      ? api('/api/knowledge/delete', { method: 'POST', json: { companyId, id: content.id, updatedAt: content.updatedAt } })
-      : api('/api/knowledge/approve', { method: 'POST', json: { companyId, id: content.id, updatedAt: content.updatedAt, approved: action === 'approve', acceptWithoutEvidence: !content.evidenceDocumentId } }),
+      ? fetchJson('/api/knowledge/delete', { method: 'POST', body: { companyId, id: content.id, updatedAt: content.updatedAt } })
+      : fetchJson('/api/knowledge/approve', { method: 'POST', body: { companyId, id: content.id, updatedAt: content.updatedAt, approved: action === 'approve', acceptWithoutEvidence: !content.evidenceDocumentId } }),
     onSuccess: (_result, { action }) => { toast.success(confirmations[action].done); client.invalidateQueries({ queryKey: key }); },
     onError: error => { toast.error(errorText(error)); client.invalidateQueries({ queryKey: key }); },
   });
 
-  if (library.isPending) return <Loading />;
-  if (library.isError) return <ErrorMessage error={library.error} retry={() => library.refetch()} />;
+  if (library.isPending) return <LoadingState />;
+  if (library.isError) return <ErrorState message={errorText(library.error)} onRetry={() => void library.refetch()} />;
   const { contents, documents, me } = library.data;
   const words = fold(query).split(/\s+/).filter(Boolean);
   const shown = contents.filter(content => (!kind || content.kind === kind) && (!state || (state === 'approved') === content.approved) && words.every(word => fold(`${content.title} ${content.text}`).includes(word)));
@@ -107,7 +109,7 @@ function Library({ companyId }: { companyId: string }) {
         </CardContent>
       </Card>
       <p role="status" className="text-muted-foreground text-sm">{shown.length} contenu{shown.length > 1 ? 's' : ''}, dont {shown.filter(content => content.approved).length} approuvé{shown.filter(content => content.approved).length > 1 ? 's' : ''}</p>
-      {shown.length === 0 && <Card><CardContent className="text-sm">{contents.length === 0 ? 'La bibliothèque est vide. Ajoutez vos marchés exécutés, vos méthodes, votre personnel et votre matériel : ils serviront à rédiger les mémoires techniques.' : 'Aucun contenu ne correspond à ces critères.'}</CardContent></Card>}
+      {contents.length === 0 ? <EmptyState icon={BookOpen} title="La bibliothèque est vide">Ajoutez vos marchés exécutés, vos méthodes, votre personnel et votre matériel : ils serviront à rédiger les mémoires techniques.</EmptyState> : shown.length === 0 && <EmptyState icon={Search} title="Aucun contenu ne correspond à ces critères" />}
       <ul className="space-y-3">
         {shown.map(content => {
           const mine = content.authorId === me.userId;
@@ -148,5 +150,11 @@ function Library({ companyId }: { companyId: string }) {
 }
 
 export function KnowledgeLibrary() {
-  return <CompanyPage title="Bibliothèque" description="Références, méthodes et moyens de l’entreprise. Seuls les contenus approuvés par une personne autre que leur auteur peuvent être cités dans un mémoire technique.">{companyId => <Library companyId={companyId} />}</CompanyPage>;
+  const { companyId } = useCompany();
+  return (
+    <WorkspacePage>
+      <PageHeader title="Bibliothèque" description="Références, méthodes et moyens de l’entreprise. Seuls les contenus approuvés par une personne autre que leur auteur peuvent être cités dans un mémoire technique." />
+      <Library companyId={companyId} />
+    </WorkspacePage>
+  );
 }

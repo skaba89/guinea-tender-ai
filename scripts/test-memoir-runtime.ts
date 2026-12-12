@@ -27,6 +27,18 @@ try {
   check('8 parallel edits of version 1: one wins, seven conflicts', seconds.filter(result => !result.conflict).length === 1);
   check('the history holds exactly two versions', (await withCompanyScope(app, a.id, tx => listSectionVersions(tx, a.id, draft.id, 'methodology'))).length === 2);
 
+  // Approval and section edits race: whatever the order, nothing is written after the approval.
+  for (let round = 0; round < 10; round++) {
+    const seen = await withCompanyScope(app, a.id, tx => tx.bidDraft.findUniqueOrThrow({ where: { id: draft.id } }));
+    const section = (await withCompanyScope(app, a.id, tx => listSectionVersions(tx, a.id, draft.id, 'methodology')))[0];
+    const approve = withCompanyScope(app, a.id, tx => tx.bidDraft.updateMany({ where: { id: draft.id, stage: 'drafting', version: seen.version }, data: { stage: 'in_review', version: { increment: 1 } } }));
+    const [approved, saved] = await Promise.allSettled([approve, save(`Course ${round}.`, section.version)]);
+    const passed = approved.status === 'fulfilled' && approved.value.count === 1, written = saved.status === 'fulfilled' && !saved.value.conflict;
+    if (passed === written) throw Error(`FAILED: round ${round}: approval ${passed}, edit ${written}`);
+    await withCompanyScope(app, a.id, tx => tx.bidDraft.updateMany({ where: { id: draft.id }, data: { stage: 'drafting' } }));
+  }
+  check('10 races between a change of stage and an edit: exactly one of the two succeeds', true);
+
   let refusal = '';
   try { await withTenant(app, bob.id, b.id, 'bid:write', tx => saveBidSection(tx, { companyId: b.id, bidDraftId: draft.id, sectionKey: 'methodology', body: 'Vol.', expectedVersion: 0, authorId: bob.id, origin: 'manual' })); }
   catch (error) { refusal = error instanceof BidSectionError ? error.code : String(error); }
