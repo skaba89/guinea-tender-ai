@@ -22,7 +22,7 @@ async function boundedText(request: Request) {
 // The raw body is verified before it is parsed, and only a received event is stored.
 export async function POST(request: Request) {
   const provider = sandboxProvider();
-  if (!provider) return answer(404);
+  if (!provider) return answer(503);
   const body = await boundedText(request);
   if (body === null) return answer(413);
   const event = provider.verify(request.headers, body, new Date());
