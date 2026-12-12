@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, ClipboardPaste, FileSearch, FileUp, ListChecks, Pause, Pencil, Play, Plus, Trash2, TriangleAlert, Undo2, X } from 'lucide-react';
+import { Check, ChevronDown, ClipboardPaste, FileSearch, FileUp, Link2, ListChecks, Pause, Pencil, PenLine, Play, Plus, Trash2, TriangleAlert, Undo2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCompany } from '@/components/company-context';
 import { NativeSelect } from '@/components/native-select';
@@ -18,8 +19,10 @@ import { Textarea } from '@/components/ui/textarea';
 import { EmptyState, ErrorState, LoadingState, PageHeader, Panel, WorkspacePage } from '@/components/workspace-ui';
 import type { DaoRequirement, readPage, viewAnalysis } from '@/lib/dao-analysis';
 import { api, ApiError, errorMessage, withQuery } from '@/lib/api-client';
+import { rememberDraft, withDraft } from '@/lib/draft-address';
 import { uploadForm } from '@/lib/file-transfer';
 import { cn } from '@/lib/utils';
+import { workspaceHref, workspacePageExists } from '@/lib/workspace-navigation';
 
 type Analysis = ReturnType<typeof viewAnalysis>;
 type Listed = { id: string; bidDraftId: string | null; fileName: string; status: string; createdAt: string; pages: number; summary: Analysis['summary'] };
@@ -43,15 +46,19 @@ const failureLabels: Record<string, string> = {
 const day = (value: string) => new Intl.DateTimeFormat('fr-FR', { dateStyle: 'medium' }).format(new Date(value));
 const seconds = (ms: number) => `${(ms / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s`;
 
-function UploadPanel({ companyId, services, drafts, onStored }: { companyId: string; services: Listing['services']; drafts: Draft[]; onStored: (analysis: Analysis) => void }) {
+// A choice like any other: leaving the list untouched must not silently mean "no bid".
+const NO_BID = 'none';
+
+function UploadPanel({ companyId, services, drafts, initialDraftId, onStored }: { companyId: string; services: Listing['services']; drafts: Draft[]; initialDraftId: string; onStored: (analysis: Analysis) => void }) {
   const [file, setFile] = useState<File | null>(null);
-  const [draftId, setDraftId] = useState('');
+  const open = drafts.filter(draft => draft.stage === 'drafting');
+  const [draftId, setDraftId] = useState(() => open.some(draft => draft.id === initialDraftId) ? initialDraftId : '');
   const input = useRef<HTMLInputElement>(null);
   const send = useMutation({
     mutationFn: (manual: boolean) => {
       const form = new FormData();
       form.set('companyId', companyId);
-      if (draftId) form.set('bidDraftId', draftId);
+      if (draftId !== NO_BID) form.set('bidDraftId', draftId);
       if (manual) form.set('manual', 'true');
       form.set('file', file as File);
       return uploadForm('/api/dao/analyses', form).then(response => response.json() as Promise<Analysis>);
@@ -59,21 +66,21 @@ function UploadPanel({ companyId, services, drafts, onStored }: { companyId: str
     onSuccess: analysis => { setFile(null); if (input.current) input.current.value = ''; onStored(analysis); },
   });
   const tooLarge = file !== null && file.size > 5 * 1024 * 1024;
-  const open = drafts.filter(draft => draft.stage === 'drafting');
   return (
     <Panel title="Déposer un dossier d’appel d’offres" description="PDF de 5 Mo et 50 pages au plus. Un dossier plus long s’envoie en plusieurs parties.">
-      <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (file && !tooLarge && !send.isPending) send.mutate(!services.reading); }}>
+      <form className="space-y-4" onSubmit={event => { event.preventDefault(); if (file && draftId && !tooLarge && !send.isPending) send.mutate(!services.reading); }}>
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="space-y-1.5"><Label htmlFor="dao-file">Fichier PDF</Label><Input id="dao-file" ref={input} type="file" accept="application/pdf,.pdf" required onChange={event => { setFile(event.target.files?.[0] ?? null); send.reset(); }} /></div>
-          <div className="space-y-1.5"><Label htmlFor="dao-draft">Candidature concernée</Label><NativeSelect id="dao-draft" value={draftId} onChange={event => setDraftId(event.target.value)}><option value="">Aucune pour le moment</option>{open.map(draft => <option key={draft.id} value={draft.id}>{draft.title}</option>)}</NativeSelect></div>
+          <div className="space-y-1.5"><Label htmlFor="dao-draft">Candidature concernée</Label><NativeSelect id="dao-draft" required aria-describedby="dao-draft-help" value={draftId} onChange={event => setDraftId(event.target.value)}><option value="" disabled>Choisir…</option>{open.map(draft => <option key={draft.id} value={draft.id}>{draft.title}</option>)}<option value={NO_BID}>Sans candidature pour le moment</option></NativeSelect>
+            <p id="dao-draft-help" className="text-muted-foreground text-xs">{draftId === NO_BID ? 'Ses exigences n’apparaîtront ni dans un mémoire ni dans un dossier tant que l’analyse n’est pas rattachée. Vous pourrez la rattacher ensuite.' : 'Ses exigences serviront au mémoire et au dossier de cette candidature. Seules les candidatures en rédaction sont proposées.'}</p></div>
         </div>
         {tooLarge && <p role="alert" className="text-destructive text-sm">Ce fichier dépasse 5 Mo.</p>}
         {!services.reading && <p className="text-muted-foreground text-sm">La lecture automatique n’est pas activée sur cette installation. Vous pouvez enregistrer le dossier, puis coller le texte de ses pages ou saisir ses exigences vous-même.</p>}
         {send.isPending && <LoadingState label="Lecture du document… Un document numérisé peut demander plusieurs minutes." />}
         {send.isError && <ErrorState message={errorMessage(send.error)} />}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={!file || tooLarge || send.isPending}><FileUp aria-hidden="true" />{services.reading ? 'Envoyer et lire' : 'Enregistrer pour une saisie manuelle'}</Button>
-          {services.reading && send.isError && file && <Button type="button" variant="outline" onClick={() => send.mutate(true)}>Continuer sans lecture automatique</Button>}
+          <Button type="submit" disabled={!file || !draftId || tooLarge || send.isPending}><FileUp aria-hidden="true" />{services.reading ? 'Envoyer et lire' : 'Enregistrer pour une saisie manuelle'}</Button>
+          {services.reading && send.isError && file && draftId && <Button type="button" variant="outline" onClick={() => send.mutate(true)}>Continuer sans lecture automatique</Button>}
         </div>
       </form>
     </Panel>
@@ -242,7 +249,33 @@ function MatrixRow({ item, evidence, canWrite, pending, onChange }: { item: DaoR
   );
 }
 
-function AnalysisView({ companyId, id, assistant, onDeleted }: { companyId: string; id: string; assistant: boolean; onDeleted: () => void }) {
+/** The bid of the analysis. One received without a bid can be attached once. */
+function BidLine({ companyId, analysis, drafts, canWrite, onAttached, onFailed }: { companyId: string; analysis: Analysis; drafts: Draft[]; canWrite: boolean; onAttached: (analysis: Analysis) => void; onFailed: (error: unknown) => void }) {
+  const [draftId, setDraftId] = useState('');
+  const line = useRef<HTMLDivElement>(null);
+  const attach = useMutation({
+    mutationFn: () => api<Analysis>('/api/dao/analyses/attach', { method: 'POST', body: { companyId, id: analysis.id, revision: analysis.revision, bidDraftId: draftId } }),
+    // The form goes away: the keyboard stays on the line that replaces it.
+    onSuccess: result => { line.current?.focus(); onAttached(result); toast.success('Analyse rattachée à la candidature.'); }, onError: onFailed,
+  });
+  const open = drafts.filter(draft => draft.stage === 'drafting');
+  return (
+    <div ref={line} tabIndex={-1} className="text-sm outline-none">
+      {analysis.bidDraftId ? <p className="break-words">Candidature : <span className="font-medium">{drafts.find(draft => draft.id === analysis.bidDraftId)?.title ?? 'rattachée'}</span></p> : (
+        <form className="space-y-3 rounded-lg border border-amber-500/50 p-3" onSubmit={event => { event.preventDefault(); if (draftId && !attach.isPending) attach.mutate(); }}>
+          <p className="flex items-start gap-2 font-medium"><TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden="true" />Cette analyse n’est rattachée à aucune candidature : ses exigences n’apparaissent ni dans un mémoire ni dans un dossier.</p>
+          {canWrite && (open.length === 0 ? <p className="text-muted-foreground">Aucune candidature en rédaction. Créez-en une depuis une opportunité, puis revenez ici.</p> : <>
+            <div className="max-w-xl space-y-1.5"><Label htmlFor="attach-draft">Rattacher à la candidature</Label><NativeSelect id="attach-draft" required aria-describedby="attach-help" value={draftId} onChange={event => setDraftId(event.target.value)}><option value="" disabled>Choisir…</option>{open.map(draft => <option key={draft.id} value={draft.id}>{draft.title}</option>)}</NativeSelect></div>
+            <p id="attach-help" className="text-muted-foreground">Ce choix est définitif : le mémoire pourra citer ces exigences.</p>
+            <Button type="submit" size="sm" disabled={!draftId || attach.isPending}><Link2 aria-hidden="true" />{attach.isPending ? 'Rattachement…' : 'Rattacher'}</Button>
+          </>)}
+        </form>
+      )}
+    </div>
+  );
+}
+
+function AnalysisView({ companyId, id, assistant, drafts, onAttached, onDeleted }: { companyId: string; id: string; assistant: boolean; drafts: Draft[]; onAttached: (analysis: Analysis) => void; onDeleted: () => void }) {
   const client = useQueryClient();
   const { can } = useCompany();
   const canWrite = can('bid:write');
@@ -303,6 +336,7 @@ function AnalysisView({ companyId, id, assistant, onDeleted }: { companyId: stri
         </AlertDialog>
       </div>}>
       <div className="space-y-5">
+        <BidLine companyId={companyId} analysis={analysis} drafts={drafts} canWrite={canWrite} onFailed={failed} onAttached={result => { update(result); void client.invalidateQueries({ queryKey: ['memoir', companyId] }); onAttached(result); }} />
         <ProgressPanel companyId={companyId} analysis={analysis} assistant={assistant} canWrite={canWrite} onUpdate={update} />
         {remaining > 0 && <p role="status" className="flex items-start gap-2 text-sm font-medium"><TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden="true" />{remainingText} : la recherche a pu y laisser des exigences.{unread && ' Les pages que vous n’avez pas collées ne sont pas examinées.'}</p>}
         {doubtful.length > 0 && <div className="space-y-2 rounded-lg border border-amber-500/50 p-3 text-sm">
@@ -333,6 +367,7 @@ function AnalysisView({ companyId, id, assistant, onDeleted }: { companyId: stri
               <p className="text-sm">{summary.unmet > 0 ? <strong className="text-destructive">{summary.unmet} exigence{summary.unmet > 1 ? 's' : ''} obligatoire{summary.unmet > 1 ? 's' : ''} non conforme{summary.unmet > 1 ? 's' : ''}. </strong> : null}{summary.toJustify > 0 ? `${summary.toJustify} à déterminer ou à justifier.` : summary.unmet === 0 ? 'Chaque exigence obligatoire validée est déclarée conforme et justifiée.' : ''}{summary.pending > 0 && ` ${summary.pending} exigence${summary.pending > 1 ? 's' : ''} relevée${summary.pending > 1 ? 's' : ''} reste${summary.pending > 1 ? 'nt' : ''} à valider.`}{remaining > 0 && ` ${remainingText}.`}</p>
               <ul className="divide-y">{validated.map(item => <MatrixRow key={item.id} item={item} evidence={evidence} canWrite={canWrite} pending={busy} onChange={change => review.mutate({ changes: [change] })} />)}</ul>
               <p className="text-muted-foreground text-xs">Cette matrice reprend vos déclarations. Elle ne vaut pas décision d’éligibilité de l’acheteur.</p>
+              {analysis.bidDraftId && workspacePageExists('memoir') && <Button asChild variant="outline"><Link href={withDraft(workspaceHref('memoir'), analysis.bidDraftId)}><PenLine aria-hidden="true" />Étape suivante : le mémoire technique</Link></Button>}
             </>}
           </TabsContent>
         </Tabs>
@@ -345,21 +380,26 @@ function AnalysisView({ companyId, id, assistant, onDeleted }: { companyId: stri
   );
 }
 
-export function DaoCompliance() {
+export function DaoCompliance({ initialDraftId }: { initialDraftId: string }) {
   const client = useQueryClient();
   const { companyId, can } = useCompany();
   const [chosen, setChosen] = useState<string | null>(null);
+  const [draftId, setDraftId] = useState(initialDraftId);
   const listing = useQuery({ queryKey: ['dao-analyses', companyId], queryFn: ({ signal }) => api<Listing>(withQuery('/api/dao/analyses', { companyId }), { signal }) });
   const drafts = useQuery({ queryKey: ['drafts', companyId], queryFn: ({ signal }) => api<Draft[]>(withQuery('/api/bids/drafts', { companyId }), { signal }) });
   const analyses = listing.data?.analyses ?? [];
-  const current = chosen ?? analyses[0]?.id ?? null;
+  // An unknown bid, or one of another company, is simply ignored.
+  const bid = drafts.data?.find(draft => draft.id === draftId);
+  const current = chosen ?? (bid ? analyses.find(item => item.bidDraftId === bid.id) : analyses[0])?.id ?? null;
+  const show = (analysis: { id: string; bidDraftId: string | null }) => { setChosen(analysis.id); setDraftId(analysis.bidDraftId ?? ''); rememberDraft(analysis.bidDraftId); };
   return (
     <WorkspacePage>
       <PageHeader title="Conformité du DAO" description="Relevez les exigences du dossier avec leur page, validez-les, puis indiquez votre conformité et vos justificatifs." />
-      {listing.isPending ? <LoadingState /> : listing.isError ? <ErrorState message={errorMessage(listing.error)} onRetry={() => void listing.refetch()} /> : <>
-        {can('bid:write') && <UploadPanel companyId={companyId} services={listing.data.services} drafts={drafts.data ?? []} onStored={analysis => { setChosen(analysis.id); void client.invalidateQueries({ queryKey: ['dao-analyses', companyId] }); }} />}
-        {analyses.length > 1 && <div className="max-w-xl space-y-1.5"><Label htmlFor="analysis-choice">Dossier affiché</Label><NativeSelect id="analysis-choice" value={current ?? ''} onChange={event => setChosen(event.target.value)}>{analyses.map(item => <option key={item.id} value={item.id}>{item.fileName} — {day(item.createdAt)} — {statusLabels[item.status] ?? item.status}</option>)}</NativeSelect></div>}
-        {current ? <AnalysisView key={current} companyId={companyId} id={current} assistant={listing.data.services.assistant} onDeleted={() => { setChosen(null); void client.invalidateQueries({ queryKey: ['dao-analyses', companyId] }); }} />
+      {listing.isPending || drafts.isPending ? <LoadingState /> : listing.isError || drafts.isError ? <ErrorState message={errorMessage(listing.error ?? drafts.error)} onRetry={() => { void listing.refetch(); void drafts.refetch(); }} /> : <>
+        {can('bid:write') && <UploadPanel companyId={companyId} services={listing.data.services} drafts={drafts.data} initialDraftId={draftId} onStored={analysis => { show(analysis); void client.invalidateQueries({ queryKey: ['dao-analyses', companyId] }); }} />}
+        {(analyses.length > 1 || (analyses.length > 0 && !current)) && <div className="max-w-xl space-y-1.5"><Label htmlFor="analysis-choice">Dossier affiché</Label><NativeSelect id="analysis-choice" value={current ?? ''} onChange={event => { const next = analyses.find(item => item.id === event.target.value); if (next) show(next); }}>{!current && <option value="" disabled>Choisir…</option>}{analyses.map(item => <option key={item.id} value={item.id}>{item.fileName} — {day(item.createdAt)} — {statusLabels[item.status] ?? item.status}</option>)}</NativeSelect></div>}
+        {current ? <AnalysisView key={current} companyId={companyId} id={current} assistant={listing.data.services.assistant} drafts={drafts.data} onAttached={show} onDeleted={() => { setChosen(null); void client.invalidateQueries({ queryKey: ['dao-analyses', companyId] }); }} />
+          : bid && analyses.length > 0 ? <EmptyState icon={FileSearch} title="Aucun dossier pour cette candidature">Déposez le dossier d’appel d’offres de « {bid.title} », ou choisissez un dossier déjà déposé.</EmptyState>
           : <EmptyState icon={FileSearch} title="Aucun dossier déposé">Déposez le PDF d’un appel d’offres pour en relever les exigences.</EmptyState>}
       </>}
     </WorkspacePage>

@@ -122,3 +122,78 @@ test('library, tender requirements and memoir without any assistant', async ({ b
   const other = await open('other');
   for (const path of [`/api/memoir?companyId=${companyId}&bidDraftId=${draft.id}`, `/api/knowledge/contents?companyId=${companyId}`, `/api/dao/analyses?companyId=${companyId}`]) expect((await api(other, 'GET', path)).status, path).toBe(403);
 });
+
+// A file received before its bid: attached afterwards, then the bid follows from page to page.
+test('a file sent without a bid is attached once and the bid stays in the address', async ({ browser }) => {
+  const owner = await (await browser.newContext({ storageState: session('owner') })).newPage(), companyId = companies.main;
+  const { items } = (await api(owner, 'GET', `/api/opportunities?companyId=${companyId}`)).body as { items: { observationId: string }[] };
+  const create = async (title: string, observationId: string) => (await api(owner, 'POST', '/api/bids/drafts', { companyId, title, observationId })).body as { id: string };
+  const draft = await create('[Fictif] Dossier à rattacher', items[5].observationId), later = await create('[Fictif] Dossier plus récent', items[5].observationId);
+  const obligation = 'Le candidat doit fournir un quitus social.', fileName = 'dao-sans-candidature.pdf';
+
+  await owner.goto('/workspace/compliance');
+  const send = owner.getByRole('button', { name: 'Enregistrer pour une saisie manuelle' });
+  await owner.getByLabel('Fichier PDF').setInputFiles({ name: fileName, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% Autre fichier fictif de test\n%%EOF\n') });
+  await expect(send).toBeDisabled();
+  await owner.getByLabel('Candidature concernée').selectOption({ label: 'Sans candidature pour le moment' });
+  await expect(owner.getByText('Vous pourrez la rattacher ensuite.')).toBeVisible();
+  await send.click();
+  await expect(owner.getByText('n’est rattachée à aucune candidature')).toBeVisible();
+  await owner.getByRole('button', { name: 'Coller le texte d’une page' }).click();
+  await owner.getByLabel('Texte de la page').fill(obligation);
+  await owner.getByRole('button', { name: 'Enregistrer et rechercher' }).click();
+  await owner.getByRole('button', { name: 'Valider', exact: true }).click();
+  await owner.getByRole('tab', { name: 'Matrice de conformité (1)' }).click();
+  const toMemoir = owner.getByRole('link', { name: 'Étape suivante : le mémoire technique' });
+  await expect(owner.getByText('Cette matrice reprend vos déclarations.')).toBeVisible();
+  await expect(toMemoir).toHaveCount(0);
+
+  await owner.setViewportSize({ width: 360, height: 800 });
+  await expectNoHorizontalScroll(owner);
+  const { violations } = await new AxeBuilder({ page: owner }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(violations.map(item => item.id)).toEqual([]);
+  await owner.screenshot({ path: 'test-results/screenshots/rattacher-360.png', fullPage: true });
+  await owner.getByLabel('Rattacher à la candidature').selectOption(draft.id);
+  await owner.getByRole('button', { name: 'Rattacher', exact: true }).click();
+  await expect(owner.getByText('Candidature : [Fictif] Dossier à rattacher')).toBeVisible();
+  await expect(owner.getByLabel('Rattacher à la candidature')).toHaveCount(0);
+  await expect(owner).toHaveURL(new RegExp(`/compliance\\?draft=${draft.id}$`));
+  await owner.setViewportSize({ width: 1440, height: 900 });
+
+  const { analyses } = (await api(owner, 'GET', `/api/dao/analyses?companyId=${companyId}`)).body as { analyses: { id: string; fileName: string }[] };
+  const { id } = analyses.find(item => item.fileName === fileName)!;
+  const { analysis } = (await api(owner, 'GET', `/api/dao/analyses/detail?companyId=${companyId}&id=${id}`)).body as { analysis: { revision: number } };
+  expect((await api(owner, 'POST', '/api/dao/analyses/attach', { companyId, id, revision: analysis.revision, bidDraftId: later.id })).status).toBe(409);
+
+  // The address brings the same bid back after a reload, then on the next pages.
+  await owner.reload();
+  await expect(owner.getByText('Candidature : [Fictif] Dossier à rattacher')).toBeVisible();
+  await owner.getByRole('tab', { name: 'Matrice de conformité (1)' }).click();
+  await toMemoir.click();
+  await expect(owner).toHaveURL(new RegExp(`/memoir\\?draft=${draft.id}$`));
+  await expect(owner.getByLabel('Candidature', { exact: true })).toHaveValue(draft.id);
+  await owner.getByRole('button', { name: 'Insérer des sources' }).click();
+  await expect(owner.getByLabel(obligation)).toBeVisible();
+  await owner.getByRole('button', { name: 'Annuler', exact: true }).click();
+
+  // No way to the next step while a text is unsaved.
+  const toDossier = owner.getByRole('link', { name: 'Étape suivante : le dossier de candidature' });
+  await owner.getByRole('textbox', { name: 'Texte' }).fill('Texte en cours.');
+  await expect(toDossier).toHaveCount(0);
+  await owner.getByRole('button', { name: 'Annuler mes modifications' }).click();
+  await expect(toDossier).toHaveAttribute('href', `/workspace/proposals?draft=${draft.id}`);
+  await owner.getByLabel('Candidature', { exact: true }).selectOption(later.id);
+  await expect(owner).toHaveURL(new RegExp(`/memoir\\?draft=${later.id}$`));
+  await toDossier.click();
+  await expect(owner).toHaveURL(new RegExp(`/proposals\\?draft=${later.id}$`));
+
+  // A bid without any file shows none of the others; an unknown bid is ignored.
+  await owner.goto(`/workspace/compliance?draft=${later.id}`);
+  await expect(owner.getByText('Aucun dossier pour cette candidature')).toBeVisible();
+  await expect(owner.getByLabel('Candidature concernée')).toHaveValue(later.id);
+  await owner.goto('/workspace/compliance?draft=inconnue');
+  await expect(owner.getByText(fileName).first()).toBeVisible();
+  await owner.goto('/workspace/memoir?draft=inconnue');
+  await expect(owner.getByRole('navigation', { name: 'Sections du mémoire' })).toBeVisible();
+  await expect(owner.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
+});

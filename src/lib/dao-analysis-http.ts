@@ -14,6 +14,7 @@ const answers = {
   not_validated: [422, 'Validez d’abord l’exigence avant d’indiquer votre conformité.'],
   read_automatically: [409, 'Ce dossier a été lu automatiquement : ses pages ne se remplacent pas.'],
   page_reviewed: [409, 'Vous avez déjà validé ou écarté des exigences de cette page. Revenez sur ces décisions pour remplacer son texte.'],
+  already_attached: [409, 'Cette analyse est déjà rattachée à une candidature.'],
   busy: [409, 'Une analyse est déjà en cours sur ce document.'],
 } as const;
 

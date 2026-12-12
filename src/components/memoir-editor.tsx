@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, BookOpen, FolderKanban, History, Plus, Save, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { BadgeCheck, BookOpen, FileText, FolderKanban, History, Plus, Save, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useCompany } from '@/components/company-context';
 import { QueryError } from '@/components/form-parts';
@@ -18,6 +18,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { EmptyState, LoadingState, PageHeader, Panel, WorkspacePage } from '@/components/workspace-ui';
 import { api, ApiError, errorMessage, withQuery } from '@/lib/api-client';
 import type { SectionCitation, SectionView } from '@/lib/bid-sections';
+import { rememberDraft, withDraft } from '@/lib/draft-address';
 import { knowledgeKindLabels, type KnowledgeKind } from '@/lib/knowledge-kinds';
 import { unverifiedSentences } from '@/lib/memoir-claims';
 import type { Memoir } from '@/lib/memoir-workspace';
@@ -53,7 +54,7 @@ function SourcePicker({ memoir, assistant, generating, onInsert, onGenerate, onC
           ))}</ul>}
         </section>
         <section className="space-y-2" aria-label="Exigences"><h3 className="text-sm font-semibold">Exigences validées du dossier</h3>
-          {memoir.requirements.length === 0 ? <p className="text-muted-foreground text-sm">Aucune exigence validée pour cette candidature. <Link className="underline underline-offset-2" href={workspaceHref('compliance')}>Ouvrir la conformité du DAO</Link></p> : <ul className="space-y-2">{memoir.requirements.map(item => (
+          {memoir.requirements.length === 0 ? <p className="text-muted-foreground text-sm">Aucune exigence validée pour cette candidature. <Link className="underline underline-offset-2" href={withDraft(workspaceHref('compliance'), memoir.draft.id)}>Ouvrir la conformité du DAO</Link></p> : <ul className="space-y-2">{memoir.requirements.map(item => (
             <li key={item.analysisId + item.id} className="flex items-start gap-3 rounded-md border p-3"><Checkbox id={`requirement-${item.id}`} className="mt-0.5" checked={chosen.has(`requirement:${item.analysisId}:${item.id}`)} onCheckedChange={() => toggle(`requirement:${item.analysisId}:${item.id}`)} /><label htmlFor={`requirement-${item.id}`} className="min-w-0 space-y-1 text-sm"><span className="block break-words">{item.quote}</span><span className="text-muted-foreground block text-xs">{item.fileName}, page {item.page}</span></label></li>
           ))}</ul>}
         </section>
@@ -167,6 +168,7 @@ function Editor({ companyId, memoir, section, working, onWorking, onSaved }: { c
 }
 
 function MemoirWorkspace({ companyId, draftId }: { companyId: string; draftId: string }) {
+  const { can } = useCompany();
   const client = useQueryClient();
   const key = ['memoir', companyId, draftId];
   const memoir = useQuery({ queryKey: key, queryFn: ({ signal }) => api<MemoirData>(withQuery('/api/memoir', { companyId, bidDraftId: draftId }), { signal }) });
@@ -202,6 +204,9 @@ function MemoirWorkspace({ companyId, draftId }: { companyId: string; draftId: s
         </nav>
         <Editor key={section.sectionKey} companyId={companyId} memoir={memoir.data} section={section} working={working[section.sectionKey]} onWorking={update} onSaved={() => client.invalidateQueries({ queryKey: key })} />
       </div>
+      {can('bid:write') && workspacePageExists('proposals') && (unsaved > 0
+        ? <p className="text-muted-foreground text-sm">Enregistrez ou annulez vos modifications avant de passer au dossier de candidature.</p>
+        : <Button asChild variant="outline"><Link href={withDraft(workspaceHref('proposals'), draft.id)}><FileText aria-hidden="true" />Étape suivante : le dossier de candidature</Link></Button>)}
     </div>
   );
 }
@@ -217,7 +222,7 @@ export function MemoirEditor({ initialDraftId }: { initialDraftId: string }) {
       {drafts.isPending ? <LoadingState /> : drafts.isError ? <QueryError error={drafts.error} retry={drafts.refetch} /> : current === undefined ? (
         <EmptyState icon={FolderKanban} title="Aucune candidature">Créez une candidature depuis une opportunité pour rédiger son mémoire.</EmptyState>
       ) : <>
-        <div className="max-w-xl space-y-1.5"><Label htmlFor="memoir-draft">Candidature</Label><NativeSelect id="memoir-draft" value={current} onChange={event => setChosen(event.target.value)}>{drafts.data.map(draft => <option key={draft.id} value={draft.id}>{draft.title}</option>)}</NativeSelect></div>
+        <div className="max-w-xl space-y-1.5"><Label htmlFor="memoir-draft">Candidature</Label><NativeSelect id="memoir-draft" value={current} onChange={event => { setChosen(event.target.value); rememberDraft(event.target.value); }}>{drafts.data.map(draft => <option key={draft.id} value={draft.id}>{draft.title}</option>)}</NativeSelect></div>
         <MemoirWorkspace key={current} companyId={companyId} draftId={current} />
       </>}
     </WorkspacePage>
