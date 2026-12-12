@@ -1,14 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, ArchiveRestore, CalendarClock, Download, FileLock2, History, Pencil, RefreshCw, Upload } from 'lucide-react';
-import { CompanyPage, ErrorNote } from '@/components/company-page';
+import { useCompany } from '@/components/company-context';
 import { VaultDocumentDialog, type VaultDialog } from '@/components/vault-document-dialog';
 import { VaultRequirements } from '@/components/vault-requirements';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, ErrorState, LoadingState, PageHeader, WorkspacePage } from '@/components/workspace-ui';
 import { apiDownload, apiGet, apiSend, errorMessage } from '@/lib/api-client';
 import { vaultKinds, type VaultKind } from '@/lib/vault-kinds';
 
@@ -30,31 +31,19 @@ const formatDay = (value: string | null) => value ? value.split('-').reverse().j
 const formatSize = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} Ko` : `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} Mo`;
 
 export function VaultPage() {
-  return (
-    <CompanyPage title="Coffre-fort documentaire" description="Pièces administratives et justificatifs de l’entreprise, chiffrés et versionnés. Chaque dépôt et chaque téléchargement est enregistré dans le journal d’audit.">
-      {companyId => <VaultContent companyId={companyId} />}
-    </CompanyPage>
-  );
-}
-
-function VaultContent({ companyId }: { companyId: string }) {
+  const { companyId, can } = useCompany();
+  const queryClient = useQueryClient();
   const [archived, setArchived] = useState(false);
-  const [data, setData] = useState<{ canWrite: boolean; documents: VaultDocument[] } | null>(null);
   const [dialog, setDialog] = useState<VaultDialog | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busyId, setBusyId] = useState('');
-
-  const load = useCallback(async (signal?: AbortSignal) => {
-    try { setData(await apiGet(`/api/vault/documents?companyId=${encodeURIComponent(companyId)}&archived=${archived}`, signal)); setError(''); }
-    catch (reason) { if (!signal?.aborted) { setData(null); setError(errorMessage(reason)); } }
-  }, [companyId, archived]);
-
-  useEffect(() => {
-    const abort = new AbortController();
-    void Promise.resolve().then(() => { setData(null); return load(abort.signal); });
-    return () => abort.abort();
-  }, [load]);
+  const canWrite = can('vault:write');
+  const query = useQuery({
+    queryKey: ['vault', companyId, archived], enabled: can('vault:read'),
+    queryFn: ({ signal }) => apiGet<{ documents: VaultDocument[] }>(`/api/vault/documents?companyId=${encodeURIComponent(companyId)}&archived=${archived}`, signal),
+  });
+  const documents = query.data?.documents, reload = () => queryClient.invalidateQueries({ queryKey: ['vault', companyId] });
 
   async function run(documentId: string, work: () => Promise<unknown>, done: string) {
     if (busyId) return;
@@ -65,72 +54,75 @@ function VaultContent({ companyId }: { companyId: string }) {
   const download = (document: VaultDocument, version: number) => run(document.id, () => apiDownload(`/api/vault/documents/download?companyId=${encodeURIComponent(companyId)}&documentId=${document.id}&version=${version}`), 'Téléchargement enregistré dans le journal d’audit.');
   const toggleArchive = (document: VaultDocument) => run(document.id, async () => {
     await apiSend('PATCH', '/api/vault/documents', { action: archived ? 'unarchive' : 'archive', companyId, documentId: document.id, expectedUpdatedAt: document.updatedAt });
-    await load();
+    await reload();
   }, archived ? 'Pièce remise en service.' : 'Pièce archivée. Elle reste consultable dans les archives.');
 
-  return <>
-    <div className="flex flex-wrap items-center justify-between gap-3">
+  if (!can('vault:read')) return (
+    <WorkspacePage><PageHeader title="Coffre administratif" /><EmptyState icon={FileLock2} title="Accès réservé">Votre rôle ne donne pas accès aux pièces administratives.</EmptyState></WorkspacePage>
+  );
+  return (
+    <WorkspacePage>
+      <PageHeader title="Coffre administratif" description="Pièces et justificatifs de l’entreprise, chiffrés et versionnés. Chaque dépôt et chaque téléchargement est inscrit au journal d’audit."
+        actions={canWrite && <Button onClick={() => setDialog({ mode: 'deposit' })}><Upload aria-hidden="true" />Déposer une pièce</Button>} />
       <div role="group" aria-label="Pièces affichées" className="flex gap-2">
-        <Button variant={archived ? 'outline' : 'secondary'} aria-pressed={!archived} onClick={() => setArchived(false)}>En service</Button>
-        <Button variant={archived ? 'secondary' : 'outline'} aria-pressed={archived} onClick={() => setArchived(true)}>Archives</Button>
+        <Button size="sm" variant={archived ? 'outline' : 'secondary'} aria-pressed={!archived} onClick={() => setArchived(false)}>En service</Button>
+        <Button size="sm" variant={archived ? 'secondary' : 'outline'} aria-pressed={archived} onClick={() => setArchived(true)}>Archives</Button>
       </div>
-      {data?.canWrite && <Button onClick={() => setDialog({ mode: 'deposit' })}><Upload aria-hidden="true" />Déposer une pièce</Button>}
-    </div>
-    <ErrorNote message={error} />
-    <p role="status" className="text-sm text-muted-foreground empty:hidden">{notice}</p>
-    {data && !archived && <ExpiryAlert documents={data.documents} />}
-    {!data && !error && <div role="status" aria-label="Chargement des pièces" className="space-y-3"><Skeleton className="h-28 w-full" /><Skeleton className="h-28 w-full" /></div>}
-    {data?.documents.length === 0 && (
-      <div className="rounded-xl border border-dashed p-10 text-center">
-        <FileLock2 className="mx-auto size-8 text-muted-foreground" aria-hidden="true" />
-        <p className="mt-3 font-medium">{archived ? 'Aucune pièce archivée' : 'Le coffre-fort est vide'}</p>
-        {!archived && <p className="mt-1 text-sm text-muted-foreground">{data.canWrite ? 'Déposez le RCCM, le NIF et les attestations de l’entreprise.' : 'Votre rôle permet de consulter les pièces, pas d’en déposer.'}</p>}
-      </div>
-    )}
-    <ul className="space-y-3">
-      {data?.documents.map(document => (
-        <li key={document.id} className="rounded-xl border bg-card p-4 shadow-sm sm:p-5">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 space-y-1">
-              <p className="text-xs text-muted-foreground">{vaultKinds[document.kind] ?? document.kind}</p>
-              <h2 className="font-semibold break-words">{document.label}</h2>
-              <p className="text-sm text-muted-foreground break-words">
-                {document.reference && <>N° {document.reference} · </>}Émission : {formatDay(document.issuedOn)} · Expiration : {formatDay(document.expiresOn)}
-              </p>
-              {!document.reusable && <p className="text-xs text-muted-foreground">Réservée à un seul dossier</p>}
+      {error && <ErrorState message={error} />}
+      {query.isError && <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />}
+      <p role="status" className="text-sm text-muted-foreground empty:hidden">{notice}</p>
+      {documents && !archived && <ExpiryAlert documents={documents} />}
+      {query.isPending && <LoadingState label="Chargement des pièces…" />}
+      {documents?.length === 0 && (
+        <EmptyState icon={FileLock2} title={archived ? 'Aucune pièce archivée' : 'Le coffre est vide'}>
+          {!archived && (canWrite ? 'Déposez le RCCM, le NIF et les attestations de l’entreprise.' : 'Votre rôle permet de consulter les pièces, pas d’en déposer.')}
+        </EmptyState>
+      )}
+      <ul className="space-y-3">
+        {documents?.map(document => (
+          <li key={document.id} className="rounded-lg border bg-card p-4 sm:p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0 space-y-1">
+                <p className="text-xs text-muted-foreground">{vaultKinds[document.kind] ?? document.kind}</p>
+                <h2 className="font-semibold break-words">{document.label}</h2>
+                <p className="text-sm text-muted-foreground break-words">
+                  {document.reference && <>N° {document.reference} · </>}Émission : {formatDay(document.issuedOn)} · Expiration : {formatDay(document.expiresOn)}
+                </p>
+                {!document.reusable && <p className="text-xs text-muted-foreground">Réservée à un seul dossier</p>}
+              </div>
+              <Badge variant="outline" className={validityStyles[document.validity.status]}>
+                {validityLabels[document.validity.status]}{document.validity.status === 'expiring' && ` (${document.validity.remainingDays} j)`}
+              </Badge>
             </div>
-            <Badge variant="outline" className={validityStyles[document.validity.status]}>
-              {validityLabels[document.validity.status]}{document.validity.status === 'expiring' && ` (${document.validity.remainingDays} j)`}
-            </Badge>
-          </div>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" disabled={busyId !== ''} onClick={() => download(document, document.currentVersion)}><Download aria-hidden="true" />Télécharger</Button>
-            {data.canWrite && !archived && <>
-              <Button size="sm" variant="outline" disabled={busyId !== ''} onClick={() => setDialog({ mode: 'replace', document })}><RefreshCw aria-hidden="true" />Nouvelle version</Button>
-              <Button size="sm" variant="outline" disabled={busyId !== ''} onClick={() => setDialog({ mode: 'describe', document })}><Pencil aria-hidden="true" />Modifier</Button>
-            </>}
-            {data.canWrite && <Button size="sm" variant="outline" disabled={busyId !== ''} onClick={() => toggleArchive(document)}>{archived ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />}{archived ? 'Remettre en service' : 'Archiver'}</Button>}
-          </div>
-          <details className="mt-4 text-sm">
-            <summary className="inline-flex cursor-pointer items-center gap-1 text-muted-foreground"><History className="size-4" aria-hidden="true" />Versions ({document.versions.length})</summary>
-            <ul className="mt-2 divide-y rounded-md border">
-              {document.versions.map(version => (
-                <li key={version.version} className="flex flex-wrap items-center justify-between gap-2 p-3">
-                  <div className="min-w-0">
-                    <p className="break-all">Version {version.version} — {version.fileName}</p>
-                    <p className="text-xs text-muted-foreground break-all">{formatSize(version.sizeBytes)} · déposée le {new Date(version.createdAt).toLocaleDateString('fr-FR')} · SHA-256 {version.sha256}</p>
-                  </div>
-                  <Button size="sm" variant="ghost" disabled={busyId !== ''} aria-label={`Télécharger la version ${version.version} de ${document.label}`} onClick={() => download(document, version.version)}><Download aria-hidden="true" /></Button>
-                </li>
-              ))}
-            </ul>
-          </details>
-        </li>
-      ))}
-    </ul>
-    {data && !archived && <VaultRequirements companyId={companyId} />}
-    {dialog && <VaultDocumentDialog companyId={companyId} dialog={dialog} onClose={() => setDialog(null)} onSaved={message => { setDialog(null); setNotice(message); void load(); }} />}
-  </>;
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" disabled={busyId !== ''} onClick={() => download(document, document.currentVersion)}><Download aria-hidden="true" />Télécharger</Button>
+              {canWrite && !archived && <>
+                <Button size="sm" variant="outline" disabled={busyId !== ''} onClick={() => setDialog({ mode: 'replace', document })}><RefreshCw aria-hidden="true" />Nouvelle version</Button>
+                <Button size="sm" variant="outline" disabled={busyId !== ''} onClick={() => setDialog({ mode: 'describe', document })}><Pencil aria-hidden="true" />Modifier</Button>
+              </>}
+              {canWrite && <Button size="sm" variant="outline" disabled={busyId !== ''} onClick={() => toggleArchive(document)}>{archived ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />}{archived ? 'Remettre en service' : 'Archiver'}</Button>}
+            </div>
+            <details className="mt-4 text-sm">
+              <summary className="inline-flex cursor-pointer items-center gap-1 text-muted-foreground"><History className="size-4" aria-hidden="true" />Versions ({document.versions.length})</summary>
+              <ul className="mt-2 divide-y rounded-md border">
+                {document.versions.map(version => (
+                  <li key={version.version} className="flex flex-wrap items-center justify-between gap-2 p-3">
+                    <div className="min-w-0">
+                      <p className="break-all">Version {version.version} — {version.fileName}</p>
+                      <p className="text-xs text-muted-foreground break-all">{formatSize(version.sizeBytes)} · déposée le {new Date(version.createdAt).toLocaleDateString('fr-FR')} · SHA-256 {version.sha256}</p>
+                    </div>
+                    <Button size="sm" variant="ghost" disabled={busyId !== ''} aria-label={`Télécharger la version ${version.version} de ${document.label}`} onClick={() => download(document, version.version)}><Download aria-hidden="true" /></Button>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </li>
+        ))}
+      </ul>
+      {documents && !archived && <VaultRequirements companyId={companyId} />}
+      {dialog && <VaultDocumentDialog companyId={companyId} dialog={dialog} onClose={() => setDialog(null)} onSaved={message => { setDialog(null); setNotice(message); void reload(); }} />}
+    </WorkspacePage>
+  );
 }
 
 function ExpiryAlert({ documents }: { documents: VaultDocument[] }) {

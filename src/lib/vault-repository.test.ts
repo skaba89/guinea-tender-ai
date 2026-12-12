@@ -36,8 +36,7 @@ test('deposit, versions, dates and downloads, each recorded', async () => {
   await replaceDocument(db, config, 'owner', { companyId: a, documentId: id, expectedVersion: 1, issuedOn: '2026-02-01', expiresOn: '2026-03-01' }, { name: 'nif v2.pdf', bytes: pdf('two') });
   expect(await status(replaceDocument(db, config, 'owner', { companyId: a, documentId: id, expectedVersion: 1, issuedOn: null, expiresOn: null }, { name: 'late.pdf', bytes: pdf('late') }))).toBe(409);
   expect((await files()).length).toBe(2);
-  const { documents, canWrite } = await listDocuments(db, 'owner', a, false);
-  expect(canWrite).toBe(true);
+  const { documents } = await listDocuments(db, 'owner', a, false);
   expect(documents[0].versions.map(v => v.version)).toEqual([2, 1]);
   expect(documents[0].validity.status).toBe('expired');
   expect((await openVaultDocument(db, config, 'owner', a, id)).bytes).toEqual(pdf('two'));
@@ -59,7 +58,7 @@ test('roles and companies: refusals leave no file and no row', async () => {
   // A member of B names a document of A under their own company.
   expect(await status(openVaultDocument(db, config, 'stranger', b, id))).toBe(404);
   expect(await status(replaceDocument(db, config, 'stranger', { companyId: b, documentId: id, expectedVersion: 1, issuedOn: null, expiresOn: null }, { name: 'n.pdf', bytes: pdf('y') }))).toBe(404);
-  expect((await listDocuments(db, 'approver', a, false)).canWrite).toBe(false);
+  expect(await status(listDocuments(db, 'approver', a, false))).toBe(200);
   expect((await files()).length).toBe(before);
   expect(await db.vaultDocument.count()).toBe(rows);
 });

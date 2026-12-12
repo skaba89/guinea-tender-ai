@@ -1,9 +1,94 @@
+'use client';
 import Link from 'next/link';
-import {Radar,LayoutDashboard,CalendarClock,FolderOpen,Calculator,CreditCard,ArrowUpRight,ShieldCheck,BookOpen,FileText} from 'lucide-react';
-export function WorkspaceNavigation(){
- const links=[{href:'#overview',label:'Vue d’ensemble',icon:LayoutDashboard},{href:'#opportunities',label:'Opportunités',icon:Radar},{href:'#deadlines',label:'Échéances',icon:CalendarClock},{href:'#drafts',label:'Candidatures',icon:FolderOpen},{href:'/workspace/financial',label:'Financial Builder',icon:Calculator},{href:'/workspace/compliance',label:'Conformité DAO',icon:ShieldCheck},{href:'/workspace/administration',label:'Inventaire administratif',icon:ShieldCheck},{href:'/workspace/library',label:'Bibliothèque',icon:BookOpen},{href:'/workspace/proposals',label:'Préparer un dossier',icon:FileText},{href:'#usage',label:'Abonnement',icon:CreditCard}];
- return <nav aria-label="Navigation entreprise" className="flex flex-wrap gap-2 lg:flex-col lg:sticky lg:top-6 lg:self-start rounded-2xl bg-[#19132f] text-white p-4 lg:min-h-[480px]"><div className="w-full pb-4 border-b border-white/15 mb-2"><p className="text-xs tracking-widest text-violet-200 uppercase">DSIG Consulting</p><p className="font-semibold text-lg mt-1">Tender360 Africa</p></div>{links.map(({href,label,icon:Icon})=><Link key={href} href={href} className="flex items-center gap-3 rounded-xl px-3 py-3 text-sm text-violet-100 hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-violet-300"><Icon className="size-4 shrink-0" aria-hidden="true"/>{label}</Link>)}<p className="mt-auto pt-6 text-xs text-violet-200 flex gap-2 items-center"><ShieldCheck className="size-4 shrink-0"/>Espace entreprise</p></nav>
+import { useQuery } from '@tanstack/react-query';
+import { CalendarClock, CircleCheck, FileWarning, ListTodo, Stamp } from 'lucide-react';
+import { CompanyDeadlinePanel } from '@/components/company-deadline-panel';
+import { CompanyUsagePanel } from '@/components/company-usage-panel';
+import { useCompany } from '@/components/company-context';
+import { DraftPanel, stageLabels } from '@/components/draft-panel';
+import { OpportunityPanel, useOpportunities } from '@/components/opportunity-panel';
+import { ErrorState, LoadingState, PageHeader, Panel, WorkspacePage } from '@/components/workspace-ui';
+import type { CompanyCockpit } from '@/lib/company-cockpit';
+import { fetchJson } from '@/lib/fetch-json';
+import { workspaceHref, workspacePageExists } from '@/lib/workspace-navigation';
+
+const date = (value: string) => new Date(value).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'Africa/Conakry' });
+const plural = (count: number, one: string, many: string) => `${count} ${count > 1 ? many : one}`;
+
+function Figure({ label, value }: { label: string; value: number | undefined }) {
+  return (
+    <div className="bg-card p-4 sm:p-5">
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="mt-1 text-3xl font-semibold tabular-nums">{value ?? <span aria-label="Indisponible">–</span>}</dd>
+    </div>
+  );
 }
-export function WorkspaceCockpit({company,loading,active,high,drafts}:{company:string;loading:boolean;active:number;high:number;drafts:number|null}){
- return <section id="overview" className="scroll-mt-6 space-y-4"><div className="rounded-3xl bg-gradient-to-br from-[#19132f] via-[#30205b] to-[#633bb0] text-white p-6 sm:p-8"><p className="text-xs font-medium tracking-widest uppercase text-violet-200">Intelligence des marchés · Guinée</p><h2 className="text-2xl sm:text-4xl font-semibold tracking-tight mt-3">{company||'Votre espace stratégique'}</h2><p className="mt-3 max-w-xl text-sm text-violet-100">Identifiez les opportunités pertinentes, préparez vos dossiers et pilotez vos échéances depuis un espace unique.</p><Link href="/workspace/financial" className="mt-5 inline-flex items-center gap-2 rounded-xl bg-white text-[#30205b] px-4 py-3 font-semibold text-sm">Préparer une offre financière <ArrowUpRight className="size-4"/></Link></div><div className="grid gap-3 sm:grid-cols-3">{[{label:'Opportunités ouvertes',value:loading?'—':active,icon:Radar},{label:'Priorité élevée',value:loading?'—':high,icon:CalendarClock},{label:'Candidatures chargées',value:drafts===null?'—':drafts,icon:FolderOpen}].map(({label,value,icon:Icon})=><div key={label} className="rounded-2xl border bg-card p-5 shadow-sm"><Icon className="size-5 text-primary" aria-hidden="true"/><p className="text-xs text-muted-foreground mt-3">{label}</p><p className="text-3xl font-semibold mt-1 tabular-nums">{value}</p></div>)}</div><p className="text-xs text-muted-foreground">Indicateurs calculés sur les résultats chargés, non sur l’ensemble du marché.</p></section>
+
+function ActionList({ cockpit }: { cockpit: CompanyCockpit }) {
+  const { awaitingMyApproval, deadlines, tasks, documents } = cockpit;
+  const soon = deadlines.filter(item => Date.parse(item.dueAt) - Date.parse(cockpit.generatedAt) < 7 * 86400000);
+  const actions = [
+    awaitingMyApproval ? { icon: Stamp, text: `${plural(awaitingMyApproval, 'candidature attend', 'candidatures attendent')} votre validation`, page: 'bids' } : null,
+    ...soon.map(item => ({ icon: CalendarClock, text: `${item.title} : ${item.internal ? 'échéance interne' : 'date limite de l’avis'} ${item.overdue ? 'dépassée depuis le' : 'le'} ${date(item.dueAt)}`, page: 'bids' })),
+    tasks.overdue ? { icon: ListTodo, text: `${plural(tasks.overdue, 'tâche en retard', 'tâches en retard')}`, page: 'bids' } : null,
+    tasks.dueSoon ? { icon: ListTodo, text: `${plural(tasks.dueSoon, 'tâche à terminer', 'tâches à terminer')} sous 7 jours`, page: 'bids' } : null,
+    documents?.expired ? { icon: FileWarning, text: `${plural(documents.expired, 'pièce administrative expirée', 'pièces administratives expirées')}`, page: 'vault' } : null,
+    documents?.expiring ? { icon: FileWarning, text: `${plural(documents.expiring, 'pièce administrative expire', 'pièces administratives expirent')} sous 30 jours`, page: 'vault' } : null,
+  ].filter(item => item !== null);
+  if (!actions.length) return <p className="flex items-center gap-2 text-sm"><CircleCheck className="size-4 shrink-0 text-success" aria-hidden="true" />Aucune action urgente enregistrée.</p>;
+  return (
+    <ul className="divide-y">
+      {actions.map(({ icon: Icon, text, page }) => (
+        <li key={text} className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
+          <Icon className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+          <p className="min-w-0 flex-1 text-sm break-words">{text}</p>
+          {workspacePageExists(page) && <Link href={workspaceHref(page)} className="text-sm font-medium text-primary underline underline-offset-4" aria-label={`Ouvrir : ${text}`}>Ouvrir</Link>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function WorkspaceCockpit() {
+  const { companyId, company } = useCompany();
+  const opportunities = useOpportunities(companyId).data;
+  const { data: cockpit, isPending, isError, refetch } = useQuery({
+    queryKey: ['cockpit', companyId], enabled: !!companyId,
+    queryFn: () => fetchJson<CompanyCockpit>(`/api/companies/cockpit?companyId=${encodeURIComponent(companyId)}`),
+  });
+  const stages = cockpit?.stages;
+  const inProgress = stages && Object.entries(stages).reduce((sum, [stage, count]) => stage === 'archived' || stage === 'approved' ? sum : sum + count, 0);
+  return (
+    <WorkspacePage>
+      <PageHeader title={company?.legalName ?? 'Vue d’ensemble'} description="Ce qui demande une décision, puis les avis et les candidatures en cours." />
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border bg-border lg:grid-cols-4">
+        <Figure label="Avis ouverts" value={opportunities?.filter(item => item.priority !== 'REVIEW').length} />
+        <Figure label="Avis de priorité élevée" value={opportunities?.filter(item => item.priority === 'HIGH').length} />
+        <Figure label="Candidatures en préparation" value={inProgress} />
+        <Figure label="Approuvées en interne" value={stages && (stages.approved ?? 0)} />
+      </dl>
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+        <div className="min-w-0 space-y-6">
+          <Panel title="À traiter">
+            {isPending ? <LoadingState /> : isError ? <ErrorState message="Le suivi n’a pas pu être chargé." onRetry={() => void refetch()} /> : <ActionList cockpit={cockpit} />}
+          </Panel>
+          <OpportunityPanel />
+          <DraftPanel />
+        </div>
+        <div className="min-w-0 space-y-6">
+          {stages && Object.keys(stages).length > 0 && (
+            <Panel title="Avancement des candidatures">
+              <dl className="space-y-2 text-sm">
+                {Object.entries(stageLabels).filter(([stage]) => stages[stage]).map(([stage, label]) => (
+                  <div key={stage} className="flex justify-between gap-3"><dt>{label}</dt><dd className="font-medium tabular-nums">{stages[stage]}</dd></div>
+                ))}
+              </dl>
+            </Panel>
+          )}
+          <CompanyDeadlinePanel />
+          <CompanyUsagePanel />
+        </div>
+      </div>
+    </WorkspacePage>
+  );
 }
