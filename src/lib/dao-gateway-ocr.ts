@@ -155,7 +155,8 @@ export async function extractDaoWithGateway(file: Blob) {
       body: upload,
       redirect: 'error',
       cache: 'no-store',
-      signal: AbortSignal.timeout(90_000),
+      // The Gateway stops by itself after 180 s; a scan needs about 20 s a page on a loaded server.
+      signal: AbortSignal.timeout(185_000),
     });
   } catch {
     throw new DaoOcrError(503, 'Gateway OCR unavailable');

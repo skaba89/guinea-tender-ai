@@ -22,7 +22,7 @@ const readingErrors: Record<DaoOcrError['status'], string> = {
   422: 'Ce PDF est illisible, protégé ou endommagé.',
   429: 'Le service de lecture est occupé. Réessayez dans une minute.',
   502: 'Le service de lecture a renvoyé une réponse inutilisable.',
-  503: 'Le service de lecture est indisponible.',
+  503: 'Le service de lecture ne répond pas. Réessayez, ou envoyez un dossier scanné en parties plus courtes.',
 };
 
 /** Receives a PDF. The file itself is not kept: only its fingerprint and the text of its pages are. */
