@@ -1,0 +1,87 @@
+{
+  "date": "2026-12-12T08:40:09.280Z",
+  "commit": "d8a21fe868048924256fdb6e399e8de8a8b5d4cf",
+  "users": 50,
+  "seconds": 61,
+  "machine": {
+    "cpus": 4,
+    "model": "AMD EPYC 9V74 80-Core Processor",
+    "memoryGb": 16,
+    "note": "load generator, application and database share this machine",
+    "load1": [
+      3.6,
+      4,
+      4.1,
+      5.3,
+      5.4,
+      5.5,
+      5.7,
+      5.6,
+      5.7,
+      6.5,
+      6.2,
+      6.2
+    ]
+  },
+  "requestsPerSecond": 43,
+  "errorRate": 0,
+  "errors": {},
+  "milliseconds": {
+    "all": {
+      "requests": 2615,
+      "p50": 1100,
+      "p95": 2425,
+      "p99": 2785,
+      "max": 3230
+    },
+    "/workspace": {
+      "requests": 372,
+      "p50": 85,
+      "p95": 258,
+      "p99": 389,
+      "max": 481
+    },
+    "/api/companies/cockpit": {
+      "requests": 379,
+      "p50": 804,
+      "p95": 1255,
+      "p99": 1577,
+      "max": 1772
+    },
+    "/api/companies/opportunities": {
+      "requests": 384,
+      "p50": 1779,
+      "p95": 2420,
+      "p99": 2683,
+      "max": 2791
+    },
+    "/api/companies/deadlines": {
+      "requests": 375,
+      "p50": 2179,
+      "p95": 2901,
+      "p99": 3103,
+      "max": 3230
+    },
+    "/api/companies/usage": {
+      "requests": 366,
+      "p50": 1078,
+      "p95": 1556,
+      "p99": 1756,
+      "max": 1863
+    },
+    "/api/companies/profile": {
+      "requests": 369,
+      "p50": 730,
+      "p95": 1250,
+      "p99": 1521,
+      "max": 1769
+    },
+    "/api/bids/drafts": {
+      "requests": 370,
+      "p50": 1307,
+      "p95": 2027,
+      "p99": 2220,
+      "max": 2237
+    }
+  }
+}
