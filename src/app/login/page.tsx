@@ -1,13 +1,32 @@
-'use client';
-import { useState,type FormEvent } from 'react';
-import { Radar,ShieldCheck,ArrowRight } from 'lucide-react';
-import { useRouter } from 'next/navigation';
-export default function LoginPage(){
- const router=useRouter(),[email,setEmail]=useState(''),[password,setPassword]=useState(''),[code,setCode]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
- async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();if(busy)return;setBusy(true);setError('');try{
- const res=await fetch('/api/auth/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({email,password,code})});
- if(!res.ok){setError(res.status===429?'Trop de tentatives. Réessayez ultérieurement.':res.status===503?'Connexion pilote indisponible.':'Identifiants ou code de sécurité incorrects.');return}
- router.replace('/workspace');router.refresh();
- }catch{setError('Connexion indisponible. Vérifiez votre réseau.')}finally{setBusy(false);setPassword('');setCode('')}}
- return <main className="min-h-screen grid lg:grid-cols-2"><section className="bg-gradient-to-br from-[#19132f] via-[#30205b] to-[#633bb0] text-white p-8 lg:p-16 flex flex-col justify-center gap-8"><div className="flex items-center gap-3"><Radar className="h-10 w-10 text-violet-300"/><div><h1 className="text-2xl font-bold">Tender360 Africa</h1><p className="text-sm text-violet-200">Powered by DSIG Consulting</p></div></div><h2 className="text-3xl lg:text-5xl font-semibold tracking-tight">Identifiez les marchés. Préparez vos réponses.</h2><p className="text-violet-200 max-w-lg">Intelligence des appels d’offres et gestion sécurisée des candidatures.</p><div className="flex gap-2 text-sm"><ShieldCheck className="h-5 w-5"/> Accès entreprise avec double authentification</div></section><section className="flex items-center justify-center p-6 lg:p-12 bg-muted/40"><form onSubmit={submit} className="w-full max-w-md space-y-5 rounded-3xl border bg-card p-6 sm:p-9 shadow-xl"><h2 className="text-3xl font-semibold">Connexion sécurisée</h2><p className="text-sm text-muted-foreground">Accès pilote réservé aux comptes préconfigurés.</p><div className="space-y-2"><label htmlFor="email" className="text-sm font-medium">E-mail professionnel</label><input id="email" type="email" autoComplete="username" required maxLength={254} value={email} onChange={e=>setEmail(e.target.value)} className="w-full rounded-xl border bg-background p-3 focus-visible:outline-2 focus-visible:outline-primary"/></div><div className="space-y-2"><label htmlFor="password" className="text-sm font-medium">Mot de passe</label><input id="password" type="password" autoComplete="current-password" required maxLength={1024} value={password} onChange={e=>setPassword(e.target.value)} className="w-full rounded-lg border p-3"/></div><div className="space-y-2"><label htmlFor="code" className="text-sm font-medium">Code de votre authentificateur</label><input id="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required maxLength={6} value={code} onChange={e=>setCode(e.target.value)} className="w-full rounded-lg border p-3 tracking-widest"/></div>{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}<button disabled={busy} type="submit" className="w-full rounded-xl bg-violet-700 text-white p-3 font-semibold flex items-center justify-center gap-2 disabled:opacity-60">{busy?'Connexion…':'Se connecter'}<ArrowRight className="h-4 w-4"/></button></form></section></main>
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { cookies } from 'next/headers';
+import { redirect } from 'next/navigation';
+import { Brand } from '@/components/brand';
+import { LoginForm } from '@/components/login-form';
+import { db } from '@/lib/db';
+import { SESSION_COOKIE } from '@/lib/session-http';
+import { resolveSession } from '@/lib/session-repository';
+
+export const metadata: Metadata = { title: 'Connexion' };
+
+export default async function LoginPage() {
+  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  if (token && await resolveSession(db, token)) redirect('/workspace');
+  return (
+    <div className="flex min-h-svh flex-col bg-muted">
+      <header className="bg-dsig-night px-4 py-4 sm:px-8">
+        <Link href="/" className="inline-flex rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"><Brand /></Link>
+      </header>
+      <main className="flex flex-1 items-start justify-center px-4 py-10 sm:items-center">
+        <div className="w-full max-w-md space-y-6 rounded-lg border bg-card p-6 sm:p-8">
+          <div className="space-y-1">
+            <h1 className="text-2xl font-semibold tracking-tight">Connexion</h1>
+            <p className="text-sm text-muted-foreground">Les comptes sont ouverts par DSIG Consulting.</p>
+          </div>
+          <LoginForm />
+        </div>
+      </main>
+    </div>
+  );
 }
