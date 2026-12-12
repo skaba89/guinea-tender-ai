@@ -8,6 +8,7 @@ import { PrismaClient } from '@prisma/client';
 import { ProductionError, produce } from '../src/lib/document-factory/produce';
 import { claimDocumentJob, expireDocumentOutputs, factoryStorage, releaseDocumentJob, runDocumentJob } from '../src/lib/document-factory/queue';
 import { createRenderer } from '../src/lib/document-factory/renderer';
+import { HEARTBEAT_MS, reportWorkerAlive } from '../src/lib/document-factory/worker-status';
 import { readVaultConfig } from '../src/lib/vault-keyring';
 import { readVersion } from '../src/lib/vault-repository';
 
@@ -28,11 +29,16 @@ async function stop() {
 process.on('SIGTERM', stop); process.on('SIGINT', stop);
 
 log('started', { owner });
+// Tells the web application that requests are being taken; silent while the queue cannot be read.
+let reading = false;
+const beat = () => reading && reportWorkerAlive(storage.root).catch(error => log('error', { name: error.code ?? 'heartbeat' }));
+setInterval(beat, HEARTBEAT_MS);
 let cleanedAt = 0;
 while (!stopping) {
   try {
     if (Date.now() - cleanedAt > 3_600_000) { cleanedAt = Date.now(); const expired = await expireDocumentOutputs(db, storage); if (expired) log('expired', { count: expired }); }
     const job = await claimDocumentJob(db, owner);
+    if (!reading) { reading = true; await beat(); }
     if (job) {
       current = job.id;
       const started = Date.now();
@@ -48,6 +54,6 @@ while (!stopping) {
       log('job', { id: job.id, kind: job.kind, attempt: job.attempts, result, ms: Date.now() - started });
       continue;
     }
-  } catch (error) { current = null; log('error', { name: error instanceof Error ? error.name : 'unknown' }); }
+  } catch (error) { current = null; reading = false; log('error', { name: error instanceof Error ? error.name : 'unknown' }); }
   await new Promise<void>(resolve => { wake = resolve; setTimeout(resolve, 2000); });
 }

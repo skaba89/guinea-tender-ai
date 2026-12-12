@@ -10,6 +10,7 @@ import { vaultKey, type VaultConfig } from '../vault-keyring';
 import { factoryInputSchema, type FactoryInput } from './input';
 import { OUTPUT_RETENTION_DAYS, type DocumentKind } from './kinds';
 import { ProductionError } from './produce';
+import { isDelayed, serviceDelay } from './worker-status';
 
 export const LEASE_MS = 3 * 60_000;
 const MAX_ATTEMPTS = 3, MAX_ACTIVE_JOBS = 10;
@@ -34,11 +35,12 @@ export async function enqueueDocument(db: PrismaClient, userId: string, companyI
   });
 }
 
-export async function listDocumentJobs(db: PrismaClient, userId: string, companyId: string) {
-  return withTenant(db, userId, companyId, 'bid:write', async tx => ({
-    jobs: await tx.documentJob.findMany({ where: { companyId }, orderBy: { createdAt: 'desc' }, take: 50, select: { ...summary, bidDraft: { select: { title: true } } } }),
+export async function listDocumentJobs(db: PrismaClient, userId: string, companyId: string, root = process.env.DOCUMENT_FACTORY_ROOT, now = new Date()) {
+  const { jobs, bids } = await withTenant(db, userId, companyId, 'bid:write', async tx => ({
+    jobs: await tx.documentJob.findMany({ where: { companyId }, orderBy: { createdAt: 'desc' }, take: 50, select: { ...summary, updatedAt: true, leaseExpiresAt: true, bidDraft: { select: { title: true } } } }),
     bids: await tx.bidDraft.findMany({ where: { companyId, stage: { not: 'archived' } }, orderBy: { updatedAt: 'desc' }, take: 100, select: { id: true, title: true, stage: true } }),
   }));
+  return { bids, jobs: jobs.map(({ updatedAt, leaseExpiresAt, ...job }) => ({ ...job, delayed: isDelayed({ status: job.status, updatedAt, leaseExpiresAt }, now) })), delay: await serviceDelay(jobs, root, now) };
 }
 
 export const jobActionSchema = z.object({ companyId: z.string().min(1).max(200), jobId: z.string().min(1).max(200), action: z.enum(['cancel', 'retry']) }).strict();
@@ -65,7 +67,7 @@ export async function openDocumentOutput(db: PrismaClient, storage: VaultConfig,
   if (!job) throw new HttpError(404, 'Document introuvable.');
   if (job.status !== 'ready' || !job.outputKey) throw new HttpError(409, 'Ce document n’est pas disponible.');
   const bytes = await loadVaultFile(storage.root, companyId, job.outputKey, vaultKey(storage, keyOf(job.outputKey))).catch(() => null);
-  if (!bytes || sha256(bytes) !== job.outputSha256) throw new HttpError(503, 'Le fichier produit ne peut pas être ouvert : son intégrité n’est pas garantie. Relancez sa production.');
+  if (!bytes || sha256(bytes) !== job.outputSha256) throw new HttpError(503, 'Le fichier produit ne peut pas être ouvert : son intégrité n’est pas garantie. Faites une nouvelle demande.');
   await withTenant(db, userId, companyId, 'bid:write', tx => recordAudit(tx, { companyId, actorId: userId, entityType: 'document_job', entityId: job.id, action: 'document.downloaded', details: { kind: job.kind, sha256: job.outputSha256 } }));
   return { bytes, name: job.outputName!, mediaType: job.mediaType! };
 }
