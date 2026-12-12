@@ -7,7 +7,8 @@ import { requestRenewal } from './billing';
 import { receivePaymentEvent, startPayment } from './payment-intake';
 import { sandboxProvider, signSandbox, type ProviderEvent } from './payment-provider';
 import { withTenant } from './tenant-scope';
-import { addMonths, expireBilling, reconcilePayments } from './payment-reconciliation';
+import { expireBilling, reconcilePayments } from './payment-reconciliation';
+import { addMonths, confirmPayment, listPayments, refusePayment } from './payment-review';
 
 const DAY = 86400000;
 let database: Awaited<ReturnType<typeof openTestDatabase>>;
@@ -36,8 +37,11 @@ async function pay(plan: 'starter' | 'business' = 'starter', months = 1) {
     invoice: (await database.admin.invoice.findUniqueOrThrow({ where: { id: invoice.id } })).status,
     transaction: (await database.admin.paymentTransaction.findUniqueOrThrow({ where: { id: transaction.id } })).status,
   });
-  return { invoice, event, state };
+  const decision = { paymentId: transaction.id, operator: 'Operatrice Test', reason: 'Vu sur le releve' };
+  return { invoice, event, state, decision };
 }
+const reconcile = () => reconcilePayments(database.worker);
+const refusalOf = async (attempt: Promise<unknown>) => { try { await attempt; return 'accepted'; } catch (error) { return (error as Error).message; } };
 const receive = (event: ProviderEvent) => receivePaymentEvent(database.db, 'sandbox', event);
 const subscription = () => database.admin.companySubscription.findUnique({ where: { companyId: ids.companyId } });
 
@@ -66,27 +70,90 @@ test('the callback stores an event only with a fresh and exact signature', async
   expect(await stored()).toBe(0);
 });
 
-test('an exact payment activates once, however often it is announced', async () => {
-  const { event, state } = await pay(), success = event();
+test('an exact payment waits for a person, and activates once when confirmed', async () => {
+  const { event, state, decision } = await pay(), success = event();
   await receive(success);
-  expect(await subscription()).toBeNull();
   await Promise.all([receive(success), receive(success)]);
   await receive({ ...success, eventId: randomUUID() });
-  await Promise.all([reconcilePayments(database.worker), reconcilePayments(database.worker)]);
+  await Promise.all([reconcile(), reconcile()]);
+  expect(await state()).toEqual({ invoice: 'open', transaction: 'to_confirm' });
+  expect(await subscription()).toBeNull();
+  const outcomes = await database.admin.paymentEvent.findMany({ where: { providerReference: success.providerReference }, select: { outcome: true } });
+  expect(outcomes.map(row => row.outcome).sort()).toEqual(['duplicate', 'duplicate', 'to_confirm']);
+  const listed = (await listPayments(database.worker)).payments.find(payment => payment.id === decision.paymentId)!;
+  expect(listed).toMatchObject({ status: 'to_confirm', amountMinor: BigInt(1000) });
+  expect(listed.events).toHaveLength(3);
+
+  const attempts = await Promise.all([refusalOf(confirmPayment(database.worker, decision)), refusalOf(confirmPayment(database.worker, { ...decision, operator: 'Autre' }))]);
+  expect(attempts.filter(result => result === 'accepted')).toHaveLength(1);
   expect(await state()).toEqual({ invoice: 'paid', transaction: 'succeeded' });
   const active = (await subscription())!;
   expect(active).toMatchObject({ plan: 'starter', status: 'active' });
   expect(Math.abs(active.validUntil.getTime() - addMonths(new Date(), 1).getTime())).toBeLessThan(60000);
-  const outcomes = await database.admin.paymentEvent.findMany({ where: { providerReference: success.providerReference }, select: { outcome: true } });
-  expect(outcomes.map(row => row.outcome).sort()).toEqual(['activated', 'duplicate', 'duplicate']);
-  expect(await database.admin.auditEvent.count({ where: { companyId: ids.companyId, action: 'subscription.activated' } })).toBe(1);
+  const audit = await database.admin.auditEvent.findMany({ where: { companyId: ids.companyId, action: { in: ['payment.confirmed', 'subscription.activated'] } } });
+  expect(audit).toHaveLength(2);
+  expect(audit.every(row => row.actorId.startsWith('operator:'))).toBe(true);
+  expect(JSON.parse(audit.find(row => row.action === 'payment.confirmed')!.detailsJson)).toMatchObject({ reason: decision.reason, previous: 'to_confirm' });
 });
 
-test('two invoices settled by two workers at once add up', async () => {
+test('a decision needs a named operator and a reason', async () => {
+  const { event, state, decision } = await pay();
+  await receive(event());
+  await reconcile();
+  expect(await refusalOf(confirmPayment(database.worker, { ...decision, operator: ' ' }))).toContain('operator');
+  expect(await refusalOf(refusePayment(database.worker, { ...decision, reason: 'ok' }))).toContain('reason');
+  expect(await state()).toEqual({ invoice: 'open', transaction: 'to_confirm' });
+});
+
+test('a refused payment changes nothing, cannot be confirmed later, and frees the invoice', async () => {
+  const { invoice, event, state, decision } = await pay(), again = () => startPayment(database.db, ids.owner, { companyId: ids.companyId, invoiceId: invoice.id }, sandboxProvider()!);
+  await receive(event());
+  await reconcile();
+  expect(await refusalOf(again())).toContain('déjà en cours');
+  await refusePayment(database.worker, decision);
+  expect(await state()).toEqual({ invoice: 'open', transaction: 'refused' });
+  expect(await subscription()).toBeNull();
+  expect(await refusalOf(confirmPayment(database.worker, decision))).toContain('refused');
+  const trace = await database.admin.auditEvent.findFirstOrThrow({ where: { companyId: ids.companyId, action: 'payment.refused' } });
+  expect(trace.actorId).toBe('operator:Operatrice Test');
+  expect((await again()).status).toBe('initiated');
+});
+
+test('a contradiction received before the decision stops a plain confirmation', async () => {
+  const { event, state, decision } = await pay(), success = event();
+  await receive(success);
+  await reconcile();
+  await receive({ ...success, status: 'failed' });
+  expect(await refusalOf(confirmPayment(database.worker, decision))).toContain('run the payment worker');
+  expect(await reconcile()).toEqual({ contradiction: 1 });
+  expect(await state()).toEqual({ invoice: 'open', transaction: 'review' });
+  expect(await refusalOf(confirmPayment(database.worker, decision))).toContain('--examined');
+  expect(await subscription()).toBeNull();
+  await confirmPayment(database.worker, { ...decision, examined: true });
+  expect((await subscription())!.status).toBe('active');
+  // After the decision, a contradiction is listed and takes nothing back.
+  await receive(event({ status: 'failed' }));
+  expect(await reconcile()).toEqual({ contradiction: 1 });
+  expect(await state()).toEqual({ invoice: 'paid', transaction: 'succeeded' });
+  expect((await listPayments(database.worker)).signals.some(signal => signal.providerReference === success.providerReference)).toBe(true);
+});
+
+test('an event that names another payment under the same id discredits both', async () => {
+  const one = await pay('starter', 1), three = await pay('starter', 3), success = one.event();
+  await receive(success);
+  await reconcile();
+  await receive({ ...three.event(), eventId: success.eventId });
+  expect(await reconcile()).toEqual({ contradiction: 1 });
+  expect((await one.state()).transaction).toBe('review');
+  expect((await three.state()).transaction).toBe('review');
+});
+
+test('two invoices confirmed at once add up', async () => {
   const one = await pay('starter', 1), three = await pay('starter', 3);
   await receive(one.event());
   await receive(three.event());
-  await Promise.all([reconcilePayments(database.worker), reconcilePayments(database.worker)]);
+  await Promise.all([reconcile(), reconcile()]);
+  await Promise.all([confirmPayment(database.worker, one.decision), confirmPayment(database.worker, three.decision)]);
   expect(Math.abs((await subscription())!.validUntil.getTime() - addMonths(new Date(), 4).getTime())).toBeLessThan(4 * DAY);
 });
 
@@ -99,6 +166,7 @@ test('a wrong amount, currency or reference activates nothing', async () => {
   await receive(currency.event({ providerReference: `inconnue-${randomUUID()}` }));
   expect(await reconcilePayments(database.worker)).toEqual({ mismatch: 2, unknown_reference: 1 });
   expect(await large.state()).toEqual({ invoice: 'open', transaction: 'review' });
+  expect(await refusalOf(confirmPayment(database.worker, { ...large.decision, examined: true }))).toContain('No verified event');
   expect(await subscription()).toBeNull();
 });
 
@@ -115,6 +183,7 @@ test('contradictory announcements go to a person', async () => {
   expect(await later.state()).toEqual({ invoice: 'open', transaction: 'failed' });
   await receive(later.event());
   expect(await reconcilePayments(database.worker)).toEqual({ contradiction: 1 });
+  expect(await later.state()).toEqual({ invoice: 'open', transaction: 'review' });
   expect(await subscription()).toBeNull();
 });
 
@@ -137,11 +206,12 @@ test('a pending payment changes nothing', async () => {
 
 test('a payment benefits only the company of its reference, and an event cannot name another', async () => {
   const other = await createCompany(database.admin, { [ids.owner]: 'owner' });
-  const { event } = await pay(), body = JSON.stringify({ ...event(), companyId: other.id }), now = String(Math.floor(Date.now() / 1000));
+  const { event, decision } = await pay(), body = JSON.stringify({ ...event(), companyId: other.id }), now = String(Math.floor(Date.now() / 1000));
   const headers = new Headers({ 'x-sandbox-timestamp': now, 'x-sandbox-signature': signSandbox(now, body) });
   expect(sandboxProvider()!.verify(headers, body, new Date())).toBeNull();
   await receive(event());
   await reconcilePayments(database.worker);
+  await confirmPayment(database.worker, decision);
   expect((await subscription())!.status).toBe('active');
   expect(await database.admin.companySubscription.count({ where: { companyId: other.id } })).toBe(0);
 });
@@ -160,9 +230,13 @@ test('a payment neither lifts a suspension nor overwrites another running plan',
   const suspended = await pay();
   await database.admin.companySubscription.create({ data: { companyId: ids.companyId, plan: 'starter', status: 'suspended', validUntil: new Date(Date.now() + DAY) } });
   await receive(suspended.event());
-  expect(await reconcilePayments(database.worker)).toEqual({ subscription_review: 1 });
-  expect((await subscription())!.status).toBe('suspended');
-  expect((await suspended.state()).invoice).toBe('paid');
+  expect(await reconcile()).toEqual({ to_confirm: 1 });
+  expect(await refusalOf(confirmPayment(database.worker, suspended.decision))).toContain('suspended');
+  await database.admin.companySubscription.update({ where: { companyId: ids.companyId }, data: { plan: 'business', status: 'active' } });
+  expect(await refusalOf(confirmPayment(database.worker, suspended.decision))).toContain('another plan');
+  expect(await subscription()).toMatchObject({ plan: 'business', status: 'active' });
+  // The whole decision is rolled back: the payment is still waiting.
+  expect(await suspended.state()).toEqual({ invoice: 'open', transaction: 'to_confirm' });
 });
 
 test('time closes unpaid invoices and ended subscriptions, and a late payment is honoured', async () => {
@@ -174,5 +248,6 @@ test('time closes unpaid invoices and ended subscriptions, and a late payment is
   expect((await late.state()).invoice).toBe('expired');
   await receive(late.event());
   await reconcilePayments(database.worker, after);
+  await confirmPayment(database.worker, late.decision, after);
   expect((await subscription())!).toMatchObject({ status: 'active', validUntil: addMonths(after, 1) });
 });

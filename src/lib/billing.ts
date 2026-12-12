@@ -23,7 +23,7 @@ export function getBilling(db: PrismaClient, userId: string, companyId: string) 
 
 /**
  * Opens an invoice at the configured price. It changes nothing to the subscription:
- * only the payment worker, or an operator, can activate or extend it.
+ * only an operator who confirms the payment can activate or extend it.
  */
 export function requestRenewal(db: PrismaClient, userId: string, input: { companyId: string; plan: PlanName; months: number }, now = new Date()) {
   const { companyId, plan, months } = input;
@@ -34,7 +34,7 @@ export function requestRenewal(db: PrismaClient, userId: string, input: { compan
 
     // Two identical requests at the same instant wait for each other on this row.
     await tx.company.update({ where: { id: companyId }, data: { updatedAt: now } });
-    // Both cases need a person: the payment worker would not change the subscription either.
+    // Both cases need a person first: confirming the payment would be refused.
     const current = await tx.companySubscription.findUnique({ where: { companyId } });
     if (current?.status === 'suspended') throw new HttpError(409, 'L’abonnement est suspendu. Contactez DSIG Consulting.');
     if (current?.status === 'active' && current.validUntil > now && current.plan !== plan) throw new HttpError(409, 'Un changement de formule en cours d’abonnement se fait auprès de DSIG Consulting.');

@@ -10,7 +10,7 @@ export function startPayment(db: PrismaClient, userId: string, input: { companyI
   return withTenant(db, userId, companyId, 'billing:manage', async tx => {
     // One request at a time per company, so a double click cannot start two payments.
     await tx.company.update({ where: { id: companyId }, data: { updatedAt: now } });
-    const invoice = await tx.invoice.findFirst({ where: { id: invoiceId, companyId }, include: { transactions: { where: { status: { in: ['initiated', 'succeeded', 'review'] } } } } });
+    const invoice = await tx.invoice.findFirst({ where: { id: invoiceId, companyId }, include: { transactions: { where: { status: { in: ['initiated', 'to_confirm', 'review', 'succeeded'] } } } } });
     if (!invoice) throw new HttpError(404, 'Facture introuvable.');
     if (invoice.status !== 'open' || invoice.dueOn < now.toISOString().slice(0, 10)) throw new HttpError(409, 'Cette facture n’est plus à régler.');
     if (invoice.transactions.length) throw new HttpError(409, 'Un paiement est déjà en cours pour cette facture.');
