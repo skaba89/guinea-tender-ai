@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { BidSection } from '@prisma/client';
 import { z } from 'zod';
 import { recordAudit } from './audit-log';
-import { unverifiedSentences } from './memoir-claims';
+import { isPlainHeading, unverifiedSentences } from './memoir-claims';
 import type { TenantTx } from './tenant-scope';
 
 // The only way to write a memoir section: the online editor, the assisted drafting
@@ -62,7 +62,8 @@ export function viewSection(row: BidSection): SectionView {
   return {
     sectionKey: row.sectionKey, title: row.title, kind: row.kind, position: row.position, body: row.body,
     citations: citationsSchema.parse(JSON.parse(row.citationsJson)),
-    unverified: z.array(z.string()).parse(JSON.parse(row.unverifiedJson)),
+    // Sections saved before titles were set aside still list them.
+    unverified: z.array(z.string()).parse(JSON.parse(row.unverifiedJson)).filter(item => !isPlainHeading(item)),
     status: row.status, version: row.version,
     updatedBy: row.updatedBy, updatedAt: row.updatedAt.toISOString(),
     validatedBy: row.validatedBy, validatedAt: row.validatedAt?.toISOString() ?? null,
@@ -183,7 +184,9 @@ export async function validateBidSection(tx: TenantTx, input: { companyId: strin
   if (!current.body.trim()) throw new BidSectionError('empty_section');
   // Recomputed now: an approval may have been withdrawn since the last save.
   const unverified = claims(current.body, await checkCitations(tx, input.companyId, input.bidDraftId, viewSection(current).citations));
-  if (unverified.length > 0 && !input.acceptUnverified) throw new BidSectionError('unverified_claims');
+  const shown = new Set(viewSection(current).unverified);
+  // Accepting covers what the person had on screen, not a source withdrawn since.
+  if (unverified.some(item => !input.acceptUnverified || !shown.has(item))) throw new BidSectionError('unverified_claims');
   const section = await tx.bidSection.update({ where: { id: current.id, version: current.version }, data: {
     status: 'validated', validatedBy: input.reviewerId, validatedAt: new Date(), unverifiedJson: JSON.stringify(unverified),
   } });

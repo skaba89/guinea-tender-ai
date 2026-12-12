@@ -1,7 +1,7 @@
 /// <reference types="bun-types" />
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { PrismaClient } from '@prisma/client';
-import { BidSectionError, listSectionVersions, listValidatedSections, saveBidSection, validateBidSection, type SaveBidSectionInput } from './bid-sections';
+import { BidSectionError, listSections, listSectionVersions, listValidatedSections, saveBidSection, validateBidSection, type SaveBidSectionInput } from './bid-sections';
 import { unverifiedSentences } from './memoir-claims';
 import { withCompanyScope } from './tenant-scope';
 import { openTestDatabase } from '../test-support/database';
@@ -70,6 +70,23 @@ test('only approved content of the same company can be cited, word for word', as
   expect(await withCompanyScope(db, own, tx => listValidatedSections(tx, own, draft))).toEqual([]);
 });
 
+test('sections saved earlier are checked again when they are validated', async () => {
+  const key = { bidDraftId: draft, sectionKey: 'material_means' };
+  expect(await save({ sectionKey: 'material_means', body: '## Étapes\n\n## 12 ponts livrés' })).toMatchObject({ conflict: false, section: { unverified: ['## 12 ponts livrés'] } });
+  const store = (unverified: string[]) => admin.bidSection.update({ where: { bidDraftId_sectionKey: key }, data: { unverifiedJson: JSON.stringify(unverified) } });
+  const validate = (acceptUnverified: boolean) => withCompanyScope(db, own, tx => validateBidSection(tx, { companyId: own, ...key, expectedVersion: 1, reviewerId: 'bob', acceptUnverified }));
+  // As recorded before plain titles were set aside: the reader no longer sees them.
+  await store(['## Étapes', '## 12 ponts livrés']);
+  expect((await withCompanyScope(db, own, tx => listSections(tx, own, draft))).find(item => item.sectionKey === 'material_means')?.unverified).toEqual(['## 12 ponts livrés']);
+  expect(await code(validate(false))).toBe('unverified_claims');
+  // A claim that was not on screen cannot be accepted unseen.
+  await store([]);
+  expect(await code(validate(true))).toBe('unverified_claims');
+  await store(['## Étapes', '## 12 ponts livrés']);
+  expect(await validate(true)).toMatchObject({ conflict: false, section: { status: 'validated', unverified: ['## 12 ponts livrés'] } });
+  expect(JSON.parse((await admin.bidSection.findUniqueOrThrow({ where: { bidDraftId_sectionKey: key } })).unverifiedJson)).toEqual(['## 12 ponts livrés']);
+});
+
 test('a requirement can be cited only after a person validated it', async () => {
   const requirement = { id: 'r1', page: 3, quote: 'Le délai est de six mois.', review: 'pending' };
   const analysis = await admin.daoAnalysis.create({ data: { companyId: own, bidDraftId: draft, fileName: 'dao.pdf', sha256: 'x', createdBy: 'alice', requirementsJson: JSON.stringify([requirement]) } });
@@ -81,7 +98,7 @@ test('a requirement can be cited only after a person validated it', async () => 
 
 test('every save and validation leaves an audit event', async () => {
   const events = await admin.auditEvent.findMany({ where: { companyId: own, entityType: 'bid_section' } });
-  expect(events.filter(event => event.action === 'section.validated')).toHaveLength(1);
+  expect(events.filter(event => event.action === 'section.validated')).toHaveLength(2);
   expect(events.filter(event => event.action === 'section.saved')).toHaveLength(await admin.bidSectionVersion.count({ where: { companyId: own } }));
 });
 

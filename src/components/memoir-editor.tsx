@@ -96,6 +96,8 @@ function Editor({ companyId, memoir, section, working, onWorking, onSaved }: { c
   const set = (patch: Partial<Working>) => onWorking({ ...value, ...patch });
   // Until it is saved, the text on screen is checked here with the same rule as the server.
   const unverified = changed ? unverifiedSentences(value.body, value.citations.map(item => item.quote)) : section.unverified;
+  // Nothing to source at all: saying that each sentence is quoted would be untrue.
+  const onlyTitles = unverifiedSentences(value.body, []).length === 0;
   const scope = { companyId, bidDraftId: memoir.draft.id, sectionKey: section.sectionKey };
 
   const save = useMutation({
@@ -143,7 +145,7 @@ function Editor({ companyId, memoir, section, working, onWorking, onSaved }: { c
             <ul className="list-disc space-y-1 pl-5">{unverified.map(item => <li key={item} className="break-words"><mark className="rounded bg-amber-200/70 px-0.5 text-inherit dark:bg-amber-900/60">{item}</mark></li>)}</ul>
             <p className="text-muted-foreground">Vérifiez chaque phrase, citez une source ou retirez-la. À défaut, la personne qui valide devra les accepter.</p>
           </section>
-        ) : <p className="text-sm text-emerald-700 dark:text-emerald-400">Chaque phrase est reprise mot pour mot d’une source citée.</p>)}
+        ) : <p className="text-sm text-emerald-700 dark:text-emerald-400">{onlyTitles ? 'Ce texte ne contient que des titres : aucune affirmation à vérifier.' : 'Chaque phrase est reprise mot pour mot d’une source citée.'}</p>)}
         {value.citations.length > 0 && <section aria-label="Sources citées" className="space-y-2"><h3 className="text-sm font-semibold">Sources citées ({value.citations.length})</h3><ul className="divide-y rounded-lg border text-sm">{value.citations.map(item => (
           <li key={citationKey(item)} className="flex items-start gap-2 p-3"><div className="min-w-0 flex-1"><p className="font-medium break-words">{item.source === 'knowledge' ? item.title || 'Contenu de la bibliothèque' : `Dossier d’appel d’offres, page ${item.page}`}</p><p className="text-muted-foreground line-clamp-2 break-words">{item.quote}</p></div>{canWrite && <Button size="icon" variant="ghost" aria-label="Retirer cette source" onClick={() => set({ citations: value.citations.filter(other => citationKey(other) !== citationKey(item)) })}><X /></Button>}</li>
         ))}</ul></section>}
@@ -157,7 +159,7 @@ function Editor({ companyId, memoir, section, working, onWorking, onSaved }: { c
       {dialog === 'versions' && <Versions companyId={companyId} draftId={memoir.draft.id} section={section} canRestore={canWrite} onClose={() => setDialog(null)} onRestore={version => { set({ body: version.body, origin: 'restored' }); setDialog(null); }} />}
       <AlertDialog open={dialog === 'validate'} onOpenChange={open => { if (!open) setDialog(null); }}>
         <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
-          <AlertDialogHeader><AlertDialogTitle>Valider « {section.title} » ?</AlertDialogTitle><AlertDialogDescription>{section.unverified.length > 0 ? 'Les phrases suivantes n’ont aucune source. En validant, vous confirmez les avoir vérifiées vous-même.' : 'Chaque phrase de cette section est citée. Toute modification ultérieure annulera la validation.'}</AlertDialogDescription></AlertDialogHeader>
+          <AlertDialogHeader><AlertDialogTitle>Valider « {section.title} » ?</AlertDialogTitle><AlertDialogDescription>{section.unverified.length > 0 ? 'Les phrases suivantes n’ont aucune source. En validant, vous confirmez les avoir vérifiées vous-même.' : `${onlyTitles ? 'Cette section ne contient que des titres.' : 'Chaque phrase de cette section est citée.'} Toute modification ultérieure annulera la validation.`}</AlertDialogDescription></AlertDialogHeader>
           {section.unverified.length > 0 && <ul className="list-disc space-y-1 pl-5 text-sm">{section.unverified.map(item => <li key={item} className="break-words">{item}</li>)}</ul>}
           <AlertDialogFooter><AlertDialogCancel>Annuler</AlertDialogCancel><AlertDialogAction onClick={() => validate.mutate()}>{section.unverified.length > 0 ? 'Accepter et valider' : 'Valider'}</AlertDialogAction></AlertDialogFooter>
         </AlertDialogContent>
