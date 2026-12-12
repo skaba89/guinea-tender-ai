@@ -1,3 +1,4 @@
+import { legacyDemoWritesAllowed, legacyDemoWriteRefused, boundedPage } from '@/lib/legacy-demo-write-gate';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@/lib/db';
 
@@ -11,8 +12,8 @@ export async function GET(request: NextRequest) {
     const region = searchParams.get('region');
     const isFavorite = searchParams.get('isFavorite') || searchParams.get('favorites');
     const limit = searchParams.get('limit');
-    const skip = parseInt(searchParams.get('skip') || '0', 10);
-    const take = limit ? parseInt(limit, 10) : parseInt(searchParams.get('take') || '20', 10);
+    const skip = boundedPage(searchParams.get('skip'), 0, 100000);
+    const take = boundedPage(limit ?? searchParams.get('take'), 20, 100);
 
     const where: Record<string, unknown> = {};
 
@@ -65,6 +66,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!legacyDemoWritesAllowed()) return legacyDemoWriteRefused();
   try {
     const body = await request.json();
 
