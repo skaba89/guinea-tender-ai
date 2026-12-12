@@ -3,6 +3,8 @@
 # stays on a network without any route to the outside.
 # The service names are long on purpose: they become DNS names on the shared network,
 # where "web" or "db" could designate the container of another project.
+# memswap_limit = mem_limit: the server is shared and its swap is full, so these
+# containers never use it. One that needs more than its limit is restarted alone.
 name: tender360-demo
 
 x-service: &service
@@ -16,6 +18,7 @@ x-task: &task
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
   mem_limit: 384m
+  memswap_limit: 384m
   networks: [data]
   logging: { driver: json-file, options: { max-size: 10m, max-file: "3" } }
 
@@ -28,10 +31,11 @@ services:
       POSTGRES_USER: tender360_owner
       POSTGRES_PASSWORD: ${DEMO_OWNER_PASSWORD:?}
       POSTGRES_DB: tender360
-    command: ["postgres", "-c", "shared_buffers=96MB", "-c", "max_connections=50"]
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=30"]
     volumes: ["pgdata:/var/lib/postgresql/data"]
     networks: [data]
-    mem_limit: 384m
+    mem_limit: 256m
+    memswap_limit: 256m
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "tender360_owner", "-d", "tender360"]
       interval: 10s
@@ -61,7 +65,8 @@ services:
     networks:
       data:
       edge: { aliases: [tender360-web] }
-    mem_limit: 768m
+    mem_limit: 512m
+    memswap_limit: 512m
     depends_on:
       tender360-demo-db: { condition: service_healthy }
     healthcheck:
@@ -78,7 +83,8 @@ services:
       # No route to the internet from here: see the collect task.
       ENABLE_PUBLISHER_COLLECTION: "false"
     networks: [data]
-    mem_limit: 384m
+    mem_limit: 192m
+    memswap_limit: 192m
     depends_on:
       tender360-demo-db: { condition: service_healthy }
     healthcheck:

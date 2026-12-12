@@ -32,7 +32,7 @@ Gardez une copie de `demo.env` ailleurs que sur le serveur : sans ses clés, les
 
 `rollback` ne défait pas les migrations. Si l'ancienne version ne fonctionne pas avec la nouvelle base, utilisez `restore` avec la sauvegarde faite par `deploy` : le travail saisi depuis est perdu.
 
-`reset` sauvegarde, puis efface l'entreprise fictive et ses fichiers, et la recrée. Les comptes, leurs codes MFA et les avis collectés restent. La commande refuse une base qui contient autre chose que la démonstration.
+`reset` sauvegarde, puis efface l'entreprise fictive, ses fichiers et les comptes créés par une invitation, et la recrée. Les trois comptes de démonstration, leurs codes MFA et les avis collectés restent. La commande refuse une base qui contient autre chose que la démonstration.
 
 Les sauvegardes et les anciennes images ne sont jamais supprimées automatiquement.
 
