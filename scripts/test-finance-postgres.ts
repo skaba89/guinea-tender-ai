@@ -1,6 +1,7 @@
 // Runs the financial offers against PostgreSQL as the restricted web role.
 // Same disposable database as test-rls-runtime.ts.
 import { PrismaClient } from '@prisma/client';
+import { reviewBid } from '../src/lib/bid-review';
 import { createCompanyForUser } from '../src/lib/company-repository';
 import { changeTaxRule, createOffer, createTaxRule, exportSchedule, readOffer, saveOfferVersion } from '../src/lib/financial-repository';
 import { withCompanyScope } from '../src/lib/tenant-scope';
@@ -36,10 +37,10 @@ try {
     const bid = await withCompanyScope(app, a.id, tx => tx.bidDraft.create({ data: { companyId: a.id, observationId: observation.id, title: 'Race', createdBy: alice.id } }));
     const offer = await createOffer(app, alice.id, { ...content, companyId: a.id, currency: 'GNF', bidDraftId: bid.id });
     const [review, save] = await Promise.all([
-      withCompanyScope(app, a.id, tx => tx.bidDraft.updateMany({ where: { id: bid.id, stage: 'drafting', version: 2 }, data: { stage: 'in_review', version: { increment: 1 } } })),
+      reviewBid(app, alice.id, { companyId: a.id, draftId: bid.id, action: 'request_review', expectedVersion: 2 }).then(() => true, () => false),
       saveOfferVersion(app, alice.id, { ...content, companyId: a.id, offerId: offer.id, expectedVersion: 1, bidDraftId: bid.id }).then(() => true, () => false),
     ]);
-    if ((review.count === 1) === save) throw Error(`FAILED: review and save both ${save ? 'succeeded' : 'failed'}`);
+    if (review === save) throw Error(`FAILED: review and save both ${save ? 'succeeded' : 'failed'}`);
   }
   check('20 races between a review request and a save: exactly one wins each time', true);
   console.log(`${passed} checks passed`);
