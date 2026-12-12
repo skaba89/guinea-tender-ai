@@ -1,9 +1,4 @@
-import type { Metadata } from 'next';
-import { AdministrativeInventory } from '@/components/administrative-inventory';
-import { requirePageSession } from '@/lib/page-session';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = { title: 'Contrôle des pièces' };
-export default async function Page() {
-  await requirePageSession();
-  return <AdministrativeInventory />;
-}
+// The inventory typed by hand is replaced by the vault, which holds the files themselves.
+export default function Page() { redirect('/workspace/vault'); }

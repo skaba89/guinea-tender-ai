@@ -1,18 +1,49 @@
-import {mkdir,writeFile,readFile,link,unlink} from 'node:fs/promises';
-import {join,isAbsolute} from 'node:path';
-import {createHash,randomUUID} from 'node:crypto';
-import {sealDocument,openDocument} from './document-envelope';
-// Trusted server-side storage primitive. Root must be private and operator-controlled.
-// Caller must authorize the company before invoking either operation.
-const segment=(id:string)=>{if(!id.trim()||id.length>200)throw Error('Invalid scope');return createHash('sha256').update(id).digest('hex')};
-function location(root:string,companyId:string,documentId:string){if(!isAbsolute(root))throw Error('Absolute private root required');return join(root,segment(companyId),segment(documentId)+'.enc')}
-export async function storeVaultFile(root:string,companyId:string,documentId:string,bytes:Buffer,key:Buffer){
- const target=location(root,companyId,documentId),dir=join(root,segment(companyId)),temp=join(dir,randomUUID()+'.tmp');
- const envelope=sealDocument(bytes,key,companyId,documentId);
- await mkdir(dir,{recursive:true,mode:0o700});
- await writeFile(temp,envelope,{flag:'wx',mode:0o600});
- try{await link(temp,target)}finally{await unlink(temp)}
+import { createHash, randomUUID } from 'node:crypto';
+import { link, mkdir, open, readFile, unlink } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
+import { openDocument, sealDocument } from './document-envelope';
+
+// Encrypted files on a private, operator-controlled disk. The caller must have
+// authorized the company first. Names are digests, so the disk shows neither the
+// company nor the document.
+
+function segment(id: string) {
+  if (!id.trim() || id.length > 400) throw Error('Invalid scope');
+  return createHash('sha256').update(id).digest('hex');
 }
-export async function loadVaultFile(root:string,companyId:string,documentId:string,key:Buffer){
- return openDocument(await readFile(location(root,companyId,documentId)),key,companyId,documentId);
+
+function checkedRoot(root: string) {
+  if (!isAbsolute(root)) throw Error('Absolute private root required');
+  return root;
+}
+
+export function vaultStorageKey(companyId: string, objectId: string) {
+  return `${segment(companyId)}/${segment(objectId)}.enc`;
+}
+
+/**
+ * Writes to a temporary file, flushes it, then publishes it under its final name.
+ * An interruption leaves at most a .tmp file that no reader ever opens. An existing
+ * file is never overwritten.
+ */
+export async function storeVaultFile(root: string, companyId: string, objectId: string, bytes: Buffer, key: Buffer) {
+  const storageKey = vaultStorageKey(companyId, objectId);
+  const directory = join(checkedRoot(root), segment(companyId));
+  const temporary = join(directory, `${randomUUID()}.tmp`);
+  const envelope = sealDocument(bytes, key, companyId, objectId);
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  try {
+    const file = await open(temporary, 'wx', 0o600);
+    try { await file.writeFile(envelope); await file.sync(); } finally { await file.close(); }
+    await link(temporary, join(root, storageKey));
+  } finally { await unlink(temporary).catch(() => undefined); }
+  return storageKey;
+}
+
+export async function loadVaultFile(root: string, companyId: string, objectId: string, key: Buffer) {
+  return openDocument(await readFile(join(checkedRoot(root), vaultStorageKey(companyId, objectId))), key, companyId, objectId);
+}
+
+export async function removeVaultFile(root: string, companyId: string, objectId: string) {
+  await unlink(join(checkedRoot(root), vaultStorageKey(companyId, objectId)));
 }
