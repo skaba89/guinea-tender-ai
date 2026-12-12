@@ -62,6 +62,8 @@ test('library, tender requirements and memoir without any assistant', async ({ b
   expect(violations.map(item => item.id)).toEqual([]);
   await owner.screenshot({ path: 'test-results/screenshots/passages-non-retenus-360.png', fullPage: true });
   await owner.keyboard.press('Tab');
+  await expect(owner.getByRole('tabpanel')).toBeFocused();
+  await owner.keyboard.press('Tab');
   await expect(owner.getByRole('button', { name: /^Page 2/, expanded: true })).toBeFocused();
   await owner.keyboard.press('Tab');
   await expect(take.first()).toBeFocused();

@@ -68,7 +68,7 @@ function UploadPanel({ companyId, services, drafts, onStored }: { companyId: str
           <div className="space-y-1.5"><Label htmlFor="dao-draft">Candidature concernée</Label><NativeSelect id="dao-draft" value={draftId} onChange={event => setDraftId(event.target.value)}><option value="">Aucune pour le moment</option>{open.map(draft => <option key={draft.id} value={draft.id}>{draft.title}</option>)}</NativeSelect></div>
         </div>
         {tooLarge && <p role="alert" className="text-destructive text-sm">Ce fichier dépasse 5 Mo.</p>}
-        {!services.reading && <p className="text-muted-foreground text-sm">La lecture automatique n’est pas activée sur cette installation. Vous pouvez enregistrer le dossier et saisir ses exigences vous-même.</p>}
+        {!services.reading && <p className="text-muted-foreground text-sm">La lecture automatique n’est pas activée sur cette installation. Vous pouvez enregistrer le dossier, puis coller le texte de ses pages ou saisir ses exigences vous-même.</p>}
         {send.isPending && <LoadingState label="Lecture du document… Un document numérisé peut demander plusieurs minutes." />}
         {send.isError && <ErrorState message={errorMessage(send.error)} />}
         <div className="flex flex-wrap gap-2">
