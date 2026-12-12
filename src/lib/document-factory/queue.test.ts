@@ -44,7 +44,7 @@ test('the frozen content comes from the company, the bid and the permissions of 
   const tx = <T,>(work: Parameters<typeof withTenant<T>>[4]) => withTenant(db, 'owner', a, 'bid:approve', work);
   await tx(async t => { await saveBidSection(t, { companyId: a, bidDraftId: bid, sectionKey: 'methodology', body: 'Texte validé.', expectedVersion: 0, authorId: 'member', origin: 'manual' }); await validateBidSection(t, { companyId: a, bidDraftId: bid, sectionKey: 'methodology', expectedVersion: 1, reviewerId: 'owner', acceptUnverified: true }); });
   await tx(t => saveBidSection(t, { companyId: a, bidDraftId: bid, sectionKey: 'schedule', body: 'Texte en cours.', expectedVersion: 0, authorId: 'member', origin: 'manual' }));
-  const offer = await createOffer(db, 'member', { companyId: a, title: 'Offre', currency: 'GNF', bidDraftId: bid, discountBasisPoints: 0, taxRuleIds: [], unitCosts: { l1: '73' }, lines: [{ id: 'l1', reference: '', designation: 'X', unit: 'u', quantity: '1', unitPriceMinor: '100', discountBasisPoints: 0 }] });
+  const offer = await createOffer(db, 'member', { companyId: a, title: 'Offre', currency: 'GNF', bidDraftId: bid, discountBasisPoints: 0, taxRuleIds: [], unitCosts: { l1: '918273645' }, lines: [{ id: 'l1', reference: '', designation: 'X', unit: 'u', quantity: '1', unitPriceMinor: '100', discountBasisPoints: 0 }] });
   const loose = await createOffer(db, 'member', { companyId: a, title: 'Autre', currency: 'GNF', bidDraftId: null, discountBasisPoints: 0, taxRuleIds: [], unitCosts: {}, lines: [{ id: 'l1', reference: '', designation: 'X', unit: 'u', quantity: '1', unitPriceMinor: '100', discountBasisPoints: 0 }] });
   const piece = await depositDocument(db, storage, 'member', { companyId: a, kind: 'rccm', label: 'RCCM', reference: null, reusable: true, issuedOn: null, expiresOn: '2020-01-01' }, { name: 'r.pdf', bytes: Buffer.from('%PDF-1.4\n%%EOF') });
 
@@ -53,7 +53,7 @@ test('the frozen content comes from the company, the bid and the permissions of 
   expect(input.missingSections).toHaveLength(6);
   expect(input.pieces[0]).toMatchObject({ label: 'RCCM', validity: 'expired', version: 1 });
   expect(input.bid.approvedVersion).toBeNull();
-  expect(JSON.stringify(input)).not.toContain('73');
+  expect(JSON.stringify(input)).not.toContain('918273645');
   expect(await readPreparation(db, 'member', a, bid)).toMatchObject({ offers: [{ id: offer.id }], pieces: [{ id: piece.id, validity: 'expired' }] });
 
   await db.bidDraft.update({ where: { id: bid }, data: { stage: 'approved', version: 12 } });
