@@ -1,3 +1,4 @@
+import { openTaskStatuses } from './bid-review';
 import type { PrismaClient } from '@prisma/client';
 import { canAccessCompany } from './company-permissions';
 import { tenderObservationSchema } from './tender-observation';
@@ -27,7 +28,7 @@ export function getCompanyCockpit(db: PrismaClient, userId: string, companyId: s
       return [{ draftId: draft.id, title: draft.title, stage: draft.stage, dueAt, internal: dueAt !== noticeDeadline, overdue: Date.parse(dueAt) < now.getTime() }];
     }).sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
 
-    const openTasks = { companyId, status: { not: 'done' } };
+    const openTasks = { companyId, status: { in: openTaskStatuses } };
     const documents = { companyId, archivedAt: null };
     return {
       generatedAt: now.toISOString(),
