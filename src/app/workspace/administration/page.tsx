@@ -1,8 +1,4 @@
-import {cookies} from 'next/headers';
-import {redirect} from 'next/navigation';
-import {db} from '@/lib/db';
-import {SESSION_COOKIE} from '@/lib/session-http';
-import {resolveSession} from '@/lib/session-repository';
-import {AdministrativeInventory} from '@/components/administrative-inventory';
-export const dynamic='force-dynamic';
-export default async function Page(){const token=(await cookies()).get(SESSION_COOKIE)?.value;if(!token||!await resolveSession(db,token))redirect('/login');return <AdministrativeInventory/>}
+import { redirect } from 'next/navigation';
+
+// The inventory typed by hand is replaced by the vault, which holds the files themselves.
+export default function Page() { redirect('/workspace/vault'); }
