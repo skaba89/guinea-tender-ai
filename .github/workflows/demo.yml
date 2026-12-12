@@ -51,6 +51,8 @@ jobs:
           timeout 60 sh -c 'until curl -fsko /dev/null https://localhost:8443/api/ready; do sleep 1; done'
       - name: A visitor who exhausts their sign-in attempts blocks only themselves
         run: |
+          # The budgets start again every 10 minutes of the clock: stay inside one period.
+          left=$((600 - $(date +%s) % 600)); if [ "$left" -lt 60 ]; then sleep "$((left + 1))"; fi
           proxy=$(docker inspect proxy --format '{{.NetworkSettings.Networks.edge.IPAddress}}')
           docker run --rm --network edge -e ORIGIN -e PROXY="$proxy" --entrypoint sh curlimages/curl:8.11.1 -c '
             for i in $(seq 150); do
