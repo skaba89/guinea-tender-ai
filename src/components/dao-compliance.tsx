@@ -17,7 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { EmptyState, ErrorState, LoadingState, PageHeader, Panel, WorkspacePage } from '@/components/workspace-ui';
 import type { DaoRequirement, viewAnalysis } from '@/lib/dao-analysis';
-import { ApiError, errorText, fetchJson, withQuery } from '@/lib/fetch-json';
+import { api, ApiError, errorMessage, withQuery } from '@/lib/api-client';
 
 type Analysis = ReturnType<typeof viewAnalysis>;
 type Listed = { id: string; bidDraftId: string | null; fileName: string; status: string; createdAt: string; pages: number; summary: Analysis['summary'] };
@@ -50,7 +50,7 @@ function UploadPanel({ companyId, services, drafts, onStored }: { companyId: str
       if (draftId) form.set('bidDraftId', draftId);
       if (manual) form.set('manual', 'true');
       form.set('file', file as File);
-      return fetchJson<Analysis>('/api/dao/analyses', { method: 'POST', body: form });
+      return api<Analysis>('/api/dao/analyses', { method: 'POST', body: form });
     },
     onSuccess: analysis => { setFile(null); if (input.current) input.current.value = ''; onStored(analysis); },
   });
@@ -66,7 +66,7 @@ function UploadPanel({ companyId, services, drafts, onStored }: { companyId: str
         {tooLarge && <p role="alert" className="text-destructive text-sm">Ce fichier dépasse 5 Mo.</p>}
         {!services.reading && <p className="text-muted-foreground text-sm">La lecture automatique n’est pas activée sur cette installation. Vous pouvez enregistrer le dossier et saisir ses exigences vous-même.</p>}
         {send.isPending && <LoadingState label="Lecture du document… Un document numérisé peut demander plusieurs minutes." />}
-        {send.isError && <ErrorState message={errorText(send.error)} />}
+        {send.isError && <ErrorState message={errorMessage(send.error)} />}
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={!file || tooLarge || send.isPending}><FileUp aria-hidden="true" />{services.reading ? 'Envoyer et lire' : 'Enregistrer pour une saisie manuelle'}</Button>
           {services.reading && send.isError && file && <Button type="button" variant="outline" onClick={() => send.mutate(true)}>Continuer sans lecture automatique</Button>}
@@ -87,12 +87,12 @@ function ProgressPanel({ companyId, analysis, assistant, canWrite, onUpdate }: {
     wanted.current = true; setRunning(true); setError('');
     try {
       while (wanted.current) {
-        const next = await fetchJson<Analysis>('/api/dao/analyses/step', { method: 'POST', body: { companyId, id: analysis.id, useModel } });
+        const next = await api<Analysis>('/api/dao/analyses/step', { method: 'POST', body: { companyId, id: analysis.id, useModel } });
         onUpdate(next);
         if (next.errorCode) { setError(failureLabels[next.errorCode] ?? 'L’analyse s’est arrêtée.'); break; }
         if (next.status === 'review') break;
       }
-    } catch (failure) { setError(errorText(failure)); }
+    } catch (failure) { setError(errorMessage(failure)); }
     wanted.current = false; setRunning(false);
   }
 
@@ -117,12 +117,12 @@ function ProgressPanel({ companyId, analysis, assistant, canWrite, onUpdate }: {
 }
 
 function PageText({ companyId, analysisId, page, onClose }: { companyId: string; analysisId: string; page: number; onClose: () => void }) {
-  const text = useQuery({ queryKey: ['dao-page', companyId, analysisId, page], queryFn: ({ signal }) => fetchJson<{ text: string }>(withQuery('/api/dao/analyses/detail', { companyId, id: analysisId, page }), { signal }) });
+  const text = useQuery({ queryKey: ['dao-page', companyId, analysisId, page], queryFn: ({ signal }) => api<{ text: string }>(withQuery('/api/dao/analyses/detail', { companyId, id: analysisId, page }), { signal }) });
   return (
     <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader><DialogTitle>Page {page}</DialogTitle><DialogDescription>Texte lu automatiquement. Le document d’origine fait foi.</DialogDescription></DialogHeader>
-        {text.isPending ? <LoadingState /> : text.isError ? <ErrorState message={errorText(text.error)} onRetry={() => void text.refetch()} /> : <p className="text-sm break-words whitespace-pre-wrap">{text.data.text.trim() || 'Aucun texte lu sur cette page.'}</p>}
+        {text.isPending ? <LoadingState /> : text.isError ? <ErrorState message={errorMessage(text.error)} onRetry={() => void text.refetch()} /> : <p className="text-sm break-words whitespace-pre-wrap">{text.data.text.trim() || 'Aucun texte lu sur cette page.'}</p>}
       </DialogContent>
     </Dialog>
   );
@@ -199,7 +199,7 @@ function AnalysisView({ companyId, id, assistant, onDeleted }: { companyId: stri
   const { can } = useCompany();
   const canWrite = can('bid:write');
   const key = ['dao-analysis', companyId, id];
-  const detail = useQuery({ queryKey: key, queryFn: ({ signal }) => fetchJson<Detail>(withQuery('/api/dao/analyses/detail', { companyId, id }), { signal }) });
+  const detail = useQuery({ queryKey: key, queryFn: ({ signal }) => api<Detail>(withQuery('/api/dao/analyses/detail', { companyId, id }), { signal }) });
   const [filter, setFilter] = useState('pending');
   const [section, setSection] = useState('');
   const [form, setForm] = useState<{ requirement: DaoRequirement | null } | null>(null);
@@ -210,22 +210,22 @@ function AnalysisView({ companyId, id, assistant, onDeleted }: { companyId: stri
     client.setQueryData<Detail>(key, current => current && { ...current, analysis });
     void client.invalidateQueries({ queryKey: ['dao-analyses', companyId] });
   };
-  const failed = (error: unknown) => { toast.error(errorText(error)); if (error instanceof ApiError && error.status === 409) void client.invalidateQueries({ queryKey: key }); };
+  const failed = (error: unknown) => { toast.error(errorMessage(error)); if (error instanceof ApiError && error.status === 409) void client.invalidateQueries({ queryKey: key }); };
   const review = useMutation({
-    mutationFn: (input: { changes?: Change[]; add?: object }) => fetchJson<Analysis>('/api/dao/analyses/review', { method: 'POST', body: { companyId, id, revision: detail.data?.analysis.revision ?? 0, ...input } }),
+    mutationFn: (input: { changes?: Change[]; add?: object }) => api<Analysis>('/api/dao/analyses/review', { method: 'POST', body: { companyId, id, revision: detail.data?.analysis.revision ?? 0, ...input } }),
     onSuccess: analysis => { update(analysis); setForm(null); }, onError: failed,
   });
   const addFile = useMutation({
-    mutationFn: (file: File) => { const body = new FormData(); body.set('companyId', companyId); body.set('analysisId', id); body.set('file', file); return fetchJson<Analysis>('/api/dao/analyses', { method: 'POST', body }); },
+    mutationFn: (file: File) => { const body = new FormData(); body.set('companyId', companyId); body.set('analysisId', id); body.set('file', file); return api<Analysis>('/api/dao/analyses', { method: 'POST', body }); },
     onSuccess: analysis => { update(analysis); toast.success('Partie ajoutée.'); }, onError: failed,
   });
   const remove = useMutation({
-    mutationFn: () => fetchJson('/api/dao/analyses/delete', { method: 'POST', body: { companyId, id } }),
+    mutationFn: () => api('/api/dao/analyses/delete', { method: 'POST', body: { companyId, id } }),
     onSuccess: () => { toast.success('Analyse supprimée.'); onDeleted(); }, onError: failed,
   });
 
   if (detail.isPending) return <LoadingState />;
-  if (detail.isError) return <ErrorState message={errorText(detail.error)} onRetry={() => void detail.refetch()} />;
+  if (detail.isError) return <ErrorState message={errorMessage(detail.error)} onRetry={() => void detail.refetch()} />;
   const { analysis, evidence } = detail.data, { summary } = analysis;
   const doubtful = analysis.pages.filter(item => item.reason !== null);
   const shown = analysis.requirements.filter(item => (filter === 'all' || item.review === filter) && (!section || item.section === section)).sort((a, b) => a.page - b.page);
@@ -281,14 +281,14 @@ export function DaoCompliance() {
   const client = useQueryClient();
   const { companyId, can } = useCompany();
   const [chosen, setChosen] = useState<string | null>(null);
-  const listing = useQuery({ queryKey: ['dao-analyses', companyId], queryFn: ({ signal }) => fetchJson<Listing>(withQuery('/api/dao/analyses', { companyId }), { signal }) });
-  const drafts = useQuery({ queryKey: ['drafts', companyId], queryFn: ({ signal }) => fetchJson<Draft[]>(withQuery('/api/bids/drafts', { companyId }), { signal }) });
+  const listing = useQuery({ queryKey: ['dao-analyses', companyId], queryFn: ({ signal }) => api<Listing>(withQuery('/api/dao/analyses', { companyId }), { signal }) });
+  const drafts = useQuery({ queryKey: ['drafts', companyId], queryFn: ({ signal }) => api<Draft[]>(withQuery('/api/bids/drafts', { companyId }), { signal }) });
   const analyses = listing.data?.analyses ?? [];
   const current = chosen ?? analyses[0]?.id ?? null;
   return (
     <WorkspacePage>
       <PageHeader title="Conformité du DAO" description="Relevez les exigences du dossier avec leur page, validez-les, puis indiquez votre conformité et vos justificatifs." />
-      {listing.isPending ? <LoadingState /> : listing.isError ? <ErrorState message={errorText(listing.error)} onRetry={() => void listing.refetch()} /> : <>
+      {listing.isPending ? <LoadingState /> : listing.isError ? <ErrorState message={errorMessage(listing.error)} onRetry={() => void listing.refetch()} /> : <>
         {can('bid:write') && <UploadPanel companyId={companyId} services={listing.data.services} drafts={drafts.data ?? []} onStored={analysis => { setChosen(analysis.id); void client.invalidateQueries({ queryKey: ['dao-analyses', companyId] }); }} />}
         {analyses.length > 1 && <div className="max-w-xl space-y-1.5"><Label htmlFor="analysis-choice">Dossier affiché</Label><NativeSelect id="analysis-choice" value={current ?? ''} onChange={event => setChosen(event.target.value)}>{analyses.map(item => <option key={item.id} value={item.id}>{item.fileName} — {day(item.createdAt)} — {statusLabels[item.status] ?? item.status}</option>)}</NativeSelect></div>}
         {current ? <AnalysisView key={current} companyId={companyId} id={current} assistant={listing.data.services.assistant} onDeleted={() => { setChosen(null); void client.invalidateQueries({ queryKey: ['dao-analyses', companyId] }); }} />

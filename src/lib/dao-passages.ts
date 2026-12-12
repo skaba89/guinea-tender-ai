@@ -9,7 +9,8 @@ export type Mandatory = 'yes' | 'no' | 'unknown';
 const MAX_PASSAGE = 700;
 const listItem = /^\s*(?:[-–—•▪*]\s|\(?[a-zA-Z]\)|\(?\d{1,3}(?:\.\d{1,3})*[.)]\s|\d{1,3}(?:\.\d{1,3})+\s|(?:article|section|lot|clause|ic|annexe)\s+\S+)/iu;
 
-function pieces(text: string): string[] {
+/** Sentences and list items of a text, each copied word for word apart from its spaces. */
+export function splitPassages(text: string): string[] {
   const blocks: string[] = [];
   let open = false;
   for (const raw of text.replace(/\r\n?/g, '\n').split('\n')) {
@@ -42,7 +43,7 @@ export function passageBatches(pages: readonly PageText[]): Passage[][] {
   const batches: Passage[][] = [];
   let size = 0, part = -1;
   for (const page of pages) {
-    for (const text of pieces(page.text)) {
+    for (const text of splitPassages(page.text)) {
       const current = batches[batches.length - 1];
       if (!current || page.part !== part || size + text.length > BATCH_CHARACTERS || current.length === BATCH_PASSAGES) {
         batches.push([{ page: page.page, text }]);
@@ -55,13 +56,15 @@ export function passageBatches(pages: readonly PageText[]): Passage[][] {
 
 const fold = (value: string) => value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 const strong = /\b(?:doit|doivent|devra|devront|est tenu|sont tenus|obligatoire(?:ment)?|obligatoires|exige[es]{0,2}|requis(?:es?)?|sous peine|a peine de|au plus tard|eliminatoire|faute de quoi|seront? rejetee?s?|sera rejetee?|ne peut|ne peuvent|ne pourra)\b/;
+// Tender documents also state obligations in the future tense: "le candidat joindra".
+const future = /\b(?:joindr|fournir|presenter|produir|remettr|justifier|respecter|comporter|comprendr)(?:a|ont)\b|\b(?:sera|seront) (?:conformes?|remise?s?|places?|placees?|signee?s?|jointe?s?|redigee?s?)\b/;
 const weak = /\b(?:fournir|joindre|produire|presenter|justifier|delai de|minimum|au moins)\b/;
 const optional = /\b(?:facultati(?:f|ve)s?|souhaitable|peut|peuvent|pourra|pourront|le cas echeant)\b/;
 
 /** Word rules, without any model: they catch what the model misses and remain available when it is unavailable. */
 export function ruleReading(text: string): { found: boolean; mandatory: Mandatory } {
   const value = fold(text);
-  if (strong.test(value)) return { found: true, mandatory: 'yes' };
+  if (strong.test(value) || future.test(value)) return { found: true, mandatory: 'yes' };
   if (weak.test(value)) return { found: true, mandatory: optional.test(value) ? 'no' : 'unknown' };
   return { found: false, mandatory: 'unknown' };
 }

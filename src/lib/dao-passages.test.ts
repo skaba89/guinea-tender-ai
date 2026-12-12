@@ -28,6 +28,7 @@ test('a long document is cut in bounded batches and a new file only appends batc
 
 test('word rules read accents and capitals', () => {
   expect(ruleReading('Les offres DOIVENT être signées.')).toEqual({ found: true, mandatory: 'yes' });
+  expect(ruleReading('Le candidat joindra une caution.')).toEqual({ found: true, mandatory: 'yes' });
   expect(ruleReading('Le candidat peut joindre un catalogue.')).toEqual({ found: true, mandatory: 'no' });
   expect(ruleReading('Le projet se situe à Conakry.').found).toBe(false);
   expect([ruleSection('Attestation fiscale'), ruleSection('Bordereau des prix'), ruleSection('Deux camions-bennes')]).toEqual(['administrative', 'financial', 'technical']);

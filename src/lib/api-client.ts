@@ -17,7 +17,7 @@ export async function api<T>(path: string, options: { method?: 'GET' | 'POST' | 
   try {
     response = await fetch(path, {
       method: options.method ?? 'GET', cache: 'no-store', credentials: 'same-origin', signal: options.signal,
-      ...(options.body === undefined ? {} : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(options.body) }),
+      ...(options.body === undefined ? {} : options.body instanceof FormData ? { body: options.body } : { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(options.body) }),
     });
   } catch {
     throw new ApiError(0, 'Connexion indisponible. Rien n’a été enregistré.');
