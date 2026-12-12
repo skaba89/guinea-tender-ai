@@ -1,25 +1,87 @@
 # Démonstration client
 
-Le proxy commun joint `tender360-web:3000` sur le réseau Docker externe `edge`. Aucun port n'est publié. PostgreSQL et le worker n'ont pas de route vers l'extérieur.
+Le proxy commun joint `tender360-web:3000` sur le réseau Docker externe `edge`. Aucun port n'est publié. PostgreSQL et les deux workers n'ont pas de route vers l'extérieur ; le moteur PDF n'a aucun réseau.
 
 Secrets, comptes et sauvegardes sont dans `DEMO_HOME` (par défaut `~/tender360-demo`), hors du dépôt.
 
 ## Installation
 
-```bash
-deploy/demo/demo.sh configure https://adresse-publique   # une seule fois : génère les secrets
-deploy/demo/demo.sh import images.tar.gz                 # images du SHA courant, construites par GitHub Actions
-deploy/demo/demo.sh deploy                               # migrations en propriétaire, rôles, web, worker
-deploy/demo/demo.sh accounts                             # entreprise fictive ; comptes dans DEMO_HOME/accounts
-deploy/demo/demo.sh collect                              # vrais avis publics de la Banque mondiale
-bun deploy/demo/check.ts https://adresse-publique ~/tender360-demo/accounts/owner.txt
+À lancer sur le serveur, avec le compte qui gère Docker. Il faut `git`, `gh`, `bun` 1.3.4 et Docker Compose v2. Rien n'est construit sur le serveur.
+
+1. **Vérifier la place et le réseau.** Seuils : voir « Mémoire et disque ».
+
+   ```bash
+   df -h / ; free -m
+   docker network inspect edge --format '{{.Name}}'
+   docker ps -a --filter label=com.docker.compose.project=tender360-demo   # doit être vide
+   ```
+
+2. **Choisir l'adresse.** Son nom doit déjà mener au serveur : `getent ahosts demo.example.org`. Remplacez `demo.example.org` partout ci-dessous.
+
+3. **Produire les images dans GitHub Actions**, sur le commit à installer (une vingtaine de minutes). Elles sont gardées 7 jours.
+
+   ```bash
+   gh workflow run demo.yml --repo skaba89/guinea-tender-ai --ref main
+   gh run list --repo skaba89/guinea-tender-ai --workflow demo.yml --event workflow_dispatch --limit 1 --json databaseId,headSha,conclusion
+   run=<databaseId> sha=<headSha>      # seulement si conclusion = success
+   ```
+
+4. **Récupérer le code et les images du même commit.**
+
+   ```bash
+   git clone https://github.com/skaba89/guinea-tender-ai.git ~/tender360-app && cd ~/tender360-app
+   git checkout "$sha"
+   gh run download "$run" --name "tender360-demo-images-$sha" --dir ~/tender360-images
+   deploy/demo/demo.sh configure https://demo.example.org      # une seule fois : génère les secrets
+   deploy/demo/demo.sh import ~/tender360-images/tender360-demo-images-"$sha".tar.gz
+   rm -r ~/tender360-images
+   ```
+
+5. **Démarrer.** Rien n'est encore visible de l'extérieur.
+
+   ```bash
+   deploy/demo/demo.sh deploy       # migrations en propriétaire, rôles, puis les services
+   deploy/demo/demo.sh accounts     # entreprise fictive ; comptes dans ~/tender360-demo/accounts
+   deploy/demo/demo.sh collect      # vrais avis publics de la Banque mondiale
+   deploy/demo/demo.sh status       # les cinq services « healthy » ou « Up »
+   ```
+
+6. **Ouvrir l'accès.** Dans le dossier du proxy commun, créer `sites/tender360.caddy` :
+
+```caddy
+demo.example.org {
+	encode zstd gzip
+	# Un document du coffre fait 10 Mo au plus.
+	request_body {
+		max_size 12MB
+	}
+	header -Server
+	reverse_proxy tender360-web:3000
+}
 ```
 
-Les images viennent du workflow « Demonstration deployment », lancé à la main sur le commit voulu : `gh workflow run demo.yml --ref main`, puis `gh run download <id>`. Le serveur évite ainsi un `next build`. `demo.sh build` reste possible sur une machine qui a de la marge.
+   L'application envoie elle-même ses en-têtes de sécurité. Le script de rechargement du proxy valide la configuration avant de l'appliquer. S'il refuse, retirez le fichier : les autres sites ne changent pas.
 
-Gardez une copie de `demo.env` ailleurs que sur le serveur : sans ses clés, les documents du coffre et les codes MFA sont perdus, même avec une sauvegarde.
+7. **Contrôler de l'extérieur**, puis regarder que les autres sites répondent toujours.
+
+   ```bash
+   bun deploy/demo/check.ts https://demo.example.org ~/tender360-demo/accounts/owner.txt
+   ```
+
+8. **Mettre les secrets à l'abri.** Copiez `~/tender360-demo/demo.env` ailleurs que sur le serveur : sans ses clés, les documents du coffre et les codes MFA sont perdus, même avec une sauvegarde. Ajoutez les trois comptes dans une application d'authentification (lien `otpauth://` de chaque fichier).
 
 `collect` est le seul conteneur relié à internet, le temps d'une collecte. Le worker permanent ne collecte pas.
+
+### Tout retirer
+
+Dans cet ordre : `sites/tender360.caddy` et rechargement du proxy, puis les conteneurs. Les données restent dans les volumes.
+
+```bash
+cd ~/tender360-app
+TENDER360_RELEASE=$(cat ~/tender360-demo/release) DEMO_HOME=~/tender360-demo docker compose --env-file ~/tender360-demo/demo.env -f deploy/demo/compose.yml down
+```
+
+Avec `down --volumes`, la base, le coffre et les documents sont **effacés définitivement**. Les images se retirent une à une, par leur nom : `docker image rm tender360-demo-web:<sha>`. Jamais de `docker prune` sur un serveur partagé.
 
 ## Exploitation
 
@@ -34,7 +96,9 @@ Gardez une copie de `demo.env` ailleurs que sur le serveur : sans ses clés, les
 
 `rollback` ne défait pas les migrations. Si l'ancienne version ne fonctionne pas avec la nouvelle base, utilisez `restore` avec la sauvegarde faite par `deploy` : le travail saisi depuis est perdu.
 
-`reset` sauvegarde, puis efface l'entreprise fictive, ses fichiers et les comptes créés par une invitation, et la recrée. Les trois comptes de démonstration, leurs codes MFA et les avis collectés restent. La commande refuse une base qui contient autre chose que la démonstration.
+`reset` sauvegarde, puis efface l'entreprise fictive, ses fichiers, ses documents produits et les comptes créés par une invitation, et la recrée. Les trois comptes de démonstration, leurs codes MFA et les avis collectés restent. La commande refuse une base qui contient autre chose que la démonstration.
+
+Les documents produits ne sont pas dans la sauvegarde : après une restauration, relancez leur production.
 
 Les sauvegardes et les anciennes images ne sont jamais supprimées automatiquement.
 

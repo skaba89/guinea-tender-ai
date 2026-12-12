@@ -13,7 +13,7 @@ permissions:
 jobs:
   demo:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       DEMO_HOME: /tmp/tender360-demo
       ORIGIN: https://localhost:8443
@@ -38,6 +38,21 @@ jobs:
             test "$(docker inspect "$name" --format '{{.HostConfig.CapDrop}}')" = '[ALL]'
           done
           if docker exec tender360-demo-tender360-demo-worker-1 bun -e "await fetch('https://example.com', { signal: AbortSignal.timeout(5000) })" 2>/dev/null; then echo 'the worker reaches the internet'; exit 1; fi
+      - name: The PDF engine and the document worker are confined
+        run: |
+          web=tender360-demo-tender360-web-1 render=tender360-demo-tender360-demo-render-1 documents=tender360-demo-tender360-demo-documents-1
+          for name in $web $render $documents; do test "$(docker exec $name id -u)" = 1000; done
+          test "$(docker inspect $render --format '{{.HostConfig.NetworkMode}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}')" = 'none true 734003200 734003200'
+          test "$(docker exec $render cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.swap.max | xargs)" = '734003200 0'
+          test "$(docker exec $render ls /sys/class/net | xargs)" = lo
+          if docker exec $render touch /app/x 2>/dev/null; then echo 'the PDF engine can write to its system'; exit 1; fi
+          test -z "$(docker exec $render env | grep -Ei 'password|key|database' | grep -v GPG_KEY || true)"
+          test "$(docker inspect $documents --format '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}} {{end}}{{.HostConfig.ReadonlyRootfs}} {{.HostConfig.Memory}} {{.HostConfig.MemorySwap}}')" = 'tender360-demo_data true 402653184 402653184'
+          if docker exec $documents touch /app/x 2>/dev/null; then echo 'the document worker can write to its system'; exit 1; fi
+          if docker exec $documents touch /data/vault/x 2>/dev/null; then echo 'the document worker can write to the vault'; exit 1; fi
+          # What one of them writes in private, the other two can read or exchange.
+          docker exec $render stat -f -c %T /data/exchange | grep tmpfs
+          docker exec $web stat -c '%u %a' /data/documents | grep -x '1000 700'
       # Depends on the public service of the World Bank: reported, but not blocking.
       - name: Collect real notices
         continue-on-error: true
@@ -46,8 +61,10 @@ jobs:
           docker exec tender360-demo-tender360-demo-db-1 psql -qAt -U tender360_owner -d tender360 -c 'SELECT count(*) || '"' notices, last seen '"' || max("fetchedAt") FROM "TenderObservationVersion"'
       - name: Put a reverse proxy in front
         run: |
-          printf '%s\n' "$ORIGIN {" '  tls internal' '  reverse_proxy tender360-web:3000' '}' > "$RUNNER_TEMP/Caddyfile"
-          docker run -d --name proxy --network edge -p 127.0.0.1:8443:8443 -v "$RUNNER_TEMP/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2
+          # The site given in the README, with the address and the certificate of this test.
+          sed -n '/^```caddy$/,/^```$/p' deploy/demo/README.md | sed -e '/^```/d' -e "s|^demo.example.org {|$ORIGIN {\n\ttls internal|" > "$RUNNER_TEMP/Caddyfile"
+          grep -F "$ORIGIN {" "$RUNNER_TEMP/Caddyfile"
+          docker run -d --name proxy --network edge -p 127.0.0.1:8443:8443 -v "$RUNNER_TEMP/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11.6-alpine
           timeout 60 sh -c 'until curl -fsko /dev/null https://localhost:8443/api/ready; do sleep 1; done'
       - name: A visitor who exhausts their sign-in attempts blocks only themselves
         run: |
@@ -63,11 +80,32 @@ jobs:
           grep -Eq '^ *5 401$' "$RUNNER_TEMP/flood.txt"
           grep -Eq '^ *145 429$' "$RUNNER_TEMP/flood.txt"
           NODE_TLS_REJECT_UNAUTHORIZED=0 bun deploy/demo/check.ts "$ORIGIN" "$DEMO_HOME/accounts/owner.txt"
+      - name: Complete dossiers are produced, also when the worker is stopped or killed
+        env: { NODE_TLS_REJECT_UNAUTHORIZED: '0', DEMO_DISPOSABLE: 'true' }
+        run: |
+          docker exec tender360-demo-tender360-demo-db-1 psql -qAt -U tender360_owner -d tender360 -c "INSERT INTO \"TenderObservationVersion\" (id, identity, fingerprint, \"sourceId\", \"externalReference\", provenance, \"payloadJson\", \"fetchedAt\") VALUES ('document-check', 'document-check', 'f', 'fictitious', 'FICTIF-1', 'demo', '{}', now())"
+          bun deploy/demo/document-check.ts "$ORIGIN" "$DEMO_HOME/accounts/member.txt" document-check "$RUNNER_TEMP/dossiers"
+          for zip in "$RUNNER_TEMP"/dossiers/*.zip; do
+            folder=${zip%.zip}; unzip -q "$zip" -d "$folder"
+            echo "== $(basename "$zip")"; (cd "$folder" && sha256sum -c SHA256SUMS)
+            grep -F '"status": "brouillon"' "$folder/manifest.json" | head -1
+            for pdf in "$folder"/*.pdf "$folder"/04_Offre_financiere/*.pdf; do head -c 5 "$pdf" | grep -q '%PDF-'; done
+            test -f "$folder/05_Pieces_administratives/01_Fictif_RCCM.pdf"
+            # The internal cost of the offer stays inside the company.
+            for office in $(find "$folder" -name '*.docx' -o -name '*.xlsx'); do if unzip -p "$office" | grep -q 7654321; then echo "internal cost in $office"; exit 1; fi; done
+          done
+          test "$(ls "$RUNNER_TEMP"/dossiers/*.zip | wc -l)" = 3
+          # The frozen texts do not stay in the exchange directory, and no file is readable on the volume.
+          test -z "$(docker exec tender360-demo-tender360-demo-render-1 find /data/exchange -name '*.pdf' -o -name '*.err')"
+          test -z "$(docker exec tender360-demo-tender360-web-1 sh -c 'find /data/documents -type f -exec head -c 2 {} \; | grep PK' || true)"
+          docker logs tender360-demo-tender360-demo-render-1 | tail -20
+          docker logs tender360-demo-tender360-demo-documents-1 | tail -20
       - name: Memory, disk and backup time
         run: |
-          for service in tender360-web tender360-demo-worker tender360-demo-db; do
+          for service in tender360-web tender360-demo-worker tender360-demo-db tender360-demo-render tender360-demo-documents; do
             peak=$(docker exec "tender360-demo-$service-1" cat /sys/fs/cgroup/memory.peak)
             echo "$service: peak $((peak / 1048576)) MiB"
+            docker exec "tender360-demo-$service-1" grep -x 'oom_kill 0' /sys/fs/cgroup/memory.events
           done
           deploy/demo/demo.sh status
           time deploy/demo/demo.sh backup
@@ -98,6 +136,7 @@ jobs:
           test "$(db 'SELECT md5(string_agg("encryptedSecret", chr(10) ORDER BY "userId")) FROM "MfaFactor"')" = "$secret"
           test "$(db "SELECT count(*) FROM \"LoginAttempt\"")" = 0
           if docker exec tender360-demo-tender360-web-1 test -e /data/vault/marker; then exit 1; fi
+          test -z "$(docker exec tender360-demo-tender360-web-1 find /data/documents -type f)"
           $demo restore "$(ls -d "$DEMO_HOME"/backups/* | tail -1)"
           test "$(db 'SELECT id FROM "Company"')" = "$company"
           test "$(db "SELECT count(*) FROM \"LoginAttempt\" WHERE id = 'marker'")" = 1
