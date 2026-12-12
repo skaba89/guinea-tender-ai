@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
-import { listSections, memoirSections } from '../bid-sections';
+import { listSections, listValidatedSections, memoirSections } from '../bid-sections';
 import { assessDocumentValidity } from '../document-validity';
 import { loadPriceSchedule } from '../financial-repository';
 import { HttpError } from '../tenant-route';
@@ -28,17 +28,22 @@ async function loadBid(tx: TenantTx, companyId: string, bidDraftId: string) {
   return bid;
 }
 
-async function loadContent(tx: TenantTx, companyId: string, bidDraftId: string) {
-  const sections = await listSections(tx, companyId, bidDraftId);
+/**
+ * A complete dossier holds validated sections only. The memoir asked for on its own is a
+ * working document: it keeps the others, each one marked as a draft.
+ */
+async function loadContent(tx: TenantTx, companyId: string, bidDraftId: string, validatedOnly = false) {
+  const all = await listSections(tx, companyId, bidDraftId), sections = validatedOnly ? await listValidatedSections(tx, companyId, bidDraftId) : all;
   const analyses = await tx.daoAnalysis.findMany({ where: { companyId, bidDraftId }, orderBy: { createdAt: 'asc' }, take: 20, select: { id: true, requirementsJson: true } });
   const requirements = analyses.flatMap(analysis => storedRequirements.parse(JSON.parse(analysis.requirementsJson)).filter(item => item.review !== 'rejected').map(item => ({
     title: item.title ?? item.quote.slice(0, 200), quote: item.quote, page: item.page, mandatory: item.mandatory, validated: item.review === 'validated',
     answeredIn: sections.filter(section => section.citations.some(citation => citation.source === 'dao' && citation.analysisId === analysis.id && citation.requirementId === item.id)).map(section => section.title),
   })));
-  const written = sections.filter(section => section.body.trim());
+  const hasText = (section: { body: string }) => section.body.trim() !== '', written = sections.filter(hasText), kept = new Set(written.map(section => section.sectionKey));
   return {
     sections: written.map(section => ({ key: section.sectionKey, title: section.title, body: section.body, validated: section.status === 'validated', version: section.version, unverified: section.unverified })),
-    missingSections: memoirSections.filter(section => !written.some(row => row.sectionKey === section.key)).map(section => section.title),
+    missingSections: memoirSections.filter(section => !all.some(row => hasText(row) && row.sectionKey === section.key)).map(section => section.title),
+    leftOutSections: all.filter(section => hasText(section) && !kept.has(section.sectionKey)).map(section => section.title),
     requirements: requirements.slice(0, 1000),
   };
 }
@@ -63,7 +68,7 @@ export async function readPreparation(db: PrismaClient, userId: string, companyI
 export async function freezeInput(db: PrismaClient, userId: string, request: DocumentRequest, now = new Date()): Promise<FactoryInput> {
   const { companyId, bidDraftId, kind } = request;
   const main = await withTenant(db, userId, companyId, 'bid:write', async tx => {
-    const bid = await loadBid(tx, companyId, bidDraftId), content = await loadContent(tx, companyId, bidDraftId);
+    const bid = await loadBid(tx, companyId, bidDraftId), content = await loadContent(tx, companyId, bidDraftId, kind === 'dossier_zip');
     const approval = bid.stage === 'approved' ? await tx.auditEvent.findFirst({ where: { companyId, entityType: 'bid', entityId: bid.id, action: 'bid.approved' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }) : null;
     return { bid, content, approval };
   });

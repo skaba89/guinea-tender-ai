@@ -6,7 +6,7 @@ export function remarks({ bid, sections, missingSections, requirements }: Prepar
   return [
     ...(bid.stage === 'approved' ? [] : ['Candidature non approuvée : tous les documents porteront la mention « Brouillon ».']),
     ...(missingSections.length ? [`Mémoire, sections ${bid.stage === 'approved' ? 'absentes' : 'à rédiger'} : ${missingSections.join(', ')}.`] : []),
-    ...(drafts.length ? [`Mémoire, sections non validées : ${drafts.map(section => section.title).join(', ')}. Le mémoire portera la mention « Brouillon ».`] : []),
+    ...(drafts.length ? [`Mémoire, sections non validées : ${drafts.map(section => section.title).join(', ')}. Elles ne seront pas dans le dossier complet ; le mémoire portera la mention « Brouillon ».`] : []),
     ...(claims ? [`Mémoire : ${claims} affirmation(s) sans source, listée(s) ci-dessous.`] : []),
     ...(requirements.total === 0 ? ['Aucune exigence du DAO : pas de matrice de conformité.'] : []),
     ...(requirements.total > requirements.validated ? [`${requirements.total - requirements.validated} exigence(s) non relue(s).`] : []),

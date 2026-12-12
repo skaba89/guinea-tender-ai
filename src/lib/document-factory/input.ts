@@ -28,6 +28,8 @@ export const factoryInputSchema = z.object({
   tender: z.object({ title: text, issuer: text, reference: text, deadlineAt: z.iso.datetime({ offset: true }).nullable(), demo: z.boolean() }).strict(),
   sections: z.array(z.object({ key: id, title: text, body: z.string().max(40_000), validated: z.boolean(), version: z.number().int().positive(), unverified: z.array(z.string()) }).strict()).max(100),
   missingSections: z.array(text).max(20),
+  /** Written, not validated, and therefore left out of a complete dossier: named, never dropped in silence. */
+  leftOutSections: z.array(text).max(100).default([]),
   requirements: z.array(z.object({ title: text, quote: z.string().max(10_000), page: z.number().int(), mandatory: z.enum(['yes', 'no', 'unknown']), validated: z.boolean(), answeredIn: z.array(text) }).strict()).max(1000),
   schedule: priceScheduleSchema.nullable(),
   letter: letterSchema,

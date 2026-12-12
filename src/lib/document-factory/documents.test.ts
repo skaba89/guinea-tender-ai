@@ -102,8 +102,9 @@ test('one unvalidated piece keeps an approved dossier a draft', async () => {
 
 test('an approved bid with an unvalidated section, a missing one and a draft offer says so everywhere', async () => {
   const input = dossierFixture(true);
-  input.sections[1].validated = false;
-  input.sections[3].unverified = ['Deux ingénieurs réseau.'];
+  // As frozen for a dossier: the unvalidated section is named, its text stays out.
+  input.leftOutSections = [input.sections.splice(1, 1)[0].title];
+  input.sections[2].unverified = ['Deux ingénieurs réseau.'];
   input.missingSections = ['Moyens matériels'];
   input.schedule = { ...input.schedule!, validated: false };
   const { bytes, name } = await produce('dossier_zip', input, tools), files = unzip(bytes), manifest = JSON.parse(files['manifest.json']);
@@ -113,11 +114,12 @@ test('an approved bid with an unvalidated section, a missing one and a draft off
     memoir: { missingSections: ['Moyens matériels'], unvalidatedSections: ['Méthodologie'], unsourcedClaims: [{ section: 'Moyens humains', count: 1 }] },
   });
   expect(manifest.files.find((file: { path: string }) => file.path === '02_Memoire_technique.docx').status).toBe('brouillon');
-  expect(files['02_Memoire_technique.pdf']).toContain('Section en brouillon, non validée.');
+  expect(files['02_Memoire_technique.pdf']).toContain('Sections non validées, non incluses');
+  expect(files['02_Memoire_technique.pdf']).not.toContain('Phase 1');
   for (const text of ['« Moyens matériels » absente', '« Méthodologie » non validée', 'Deux ingénieurs réseau.', 'encore en brouillon']) expect(files['99_Interne_a_retirer/Fiche_de_controle.pdf']).toContain(text);
 
   const shown = remarks({
-    bid: { id: 'b', title: 'B', stage: 'approved', version: 7 }, sections: input.sections, missingSections: input.missingSections, requirements: { total: 1, validated: 1, unanswered: 0 }, offers: [], pieces: [],
+    bid: { id: 'b', title: 'B', stage: 'approved', version: 7 }, sections: [...input.sections, { title: 'Méthodologie', validated: false, unverified: [] }], missingSections: input.missingSections, requirements: { total: 1, validated: 1, unanswered: 0 }, offers: [], pieces: [],
   }, 'draft').join('\n');
   for (const text of ['absentes : Moyens matériels', 'non validées : Méthodologie', '1 affirmation(s) sans source', 'Offre financière encore en brouillon']) expect(shown).toContain(text);
 });

@@ -6,7 +6,9 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PrismaClient } from '@prisma/client';
+import { NextRequest } from 'next/server';
 import { dossierFixture } from '../../../scripts/dossier-fixture';
+import { POST } from '../../app/api/documents/route';
 import { saveBidSection, validateBidSection } from '../bid-sections';
 import { createOffer } from '../financial-repository';
 import { HttpError } from '../tenant-route';
@@ -50,7 +52,8 @@ test('the frozen content comes from the company, the bid and the permissions of 
   const piece = await depositDocument(db, storage, 'member', { companyId: a, kind: 'rccm', label: 'RCCM', reference: null, reusable: true, issuedOn: null, expiresOn: '2020-01-01' }, { name: 'r.pdf', bytes: Buffer.from('%PDF-1.4\n%%EOF') });
 
   const input = await freezeInput(db, 'member', ask({ offerId: offer.id, pieceIds: [piece.id] }));
-  expect(input.sections.map(section => [section.key, section.validated])).toEqual([['methodology', true], ['schedule', false]]);
+  expect(input.sections.map(section => [section.key, section.validated])).toEqual([['methodology', true]]);
+  expect(input.leftOutSections).toEqual(['Planning']);
   expect(input.missingSections).toHaveLength(6);
   expect(input.pieces[0]).toMatchObject({ label: 'RCCM', validity: 'expired', version: 1 });
   expect(input.bid.approvedVersion).toBeNull();
@@ -58,10 +61,14 @@ test('the frozen content comes from the company, the bid and the permissions of 
   expect(await readPreparation(db, 'member', a, bid)).toMatchObject({ offers: [{ id: offer.id }], pieces: [{ id: piece.id, validity: 'expired' }] });
 
   await db.bidDraft.update({ where: { id: bid }, data: { stage: 'approved', version: 12 } });
-  const approved = await freezeInput(db, 'member', ask());
+  const approved = await freezeInput(db, 'member', ask()), alone = await freezeInput(db, 'member', ask({ kind: 'memoir_docx' }));
   expect(approved.bid).toMatchObject({ stage: 'approved', approvedVersion: 12 });
-  // The approval did not look at the sections: the unvalidated one is still there, and said to be so.
-  expect(approved.sections.find(section => section.key === 'schedule')).toMatchObject({ validated: false });
+  // The approval did not look at the sections.
+  // The dossier names it and leaves its text out; the memoir alone keeps it, marked.
+  expect(approved).toMatchObject({ sections: [{ key: 'methodology' }], leftOutSections: ['Planning'] });
+  expect(approved.missingSections).not.toContain('Planning');
+  expect(JSON.stringify(approved)).not.toContain('Texte en cours');
+  expect(alone.sections.find(section => section.key === 'schedule')).toMatchObject({ validated: false });
   const page = await readPreparation(db, 'member', a, bid);
   expect(page.sections.find(section => section.title === 'Méthodologie')).toMatchObject({ validated: true, unverified: ['Texte validé.'] });
   expect(remarks({ ...page, pieces: [] }, 'draft').join()).toContain('non validées : Planning');
@@ -73,6 +80,19 @@ test('the frozen content comes from the company, the bid and the permissions of 
   expect(await status(freezeInput(db, 'stranger', ask({ companyId: b, bidDraftId: foreignBid, pieceIds: [piece.id] })))).toBe(409);
   expect(await status(freezeInput(db, 'member', ask({ offerId: loose.id })))).toBe(422);
   expect(await status(freezeInput(db, 'member', ask({ kind: 'compliance_pdf' })))).toBe(422);
+});
+
+test('the route refuses a foreign origin before reading anything, and no answer is cached', async () => {
+  const previous = process.env.APP_ORIGIN; process.env.APP_ORIGIN = 'https://app.example.invalid';
+  try {
+    const send = (origin: string | null) => POST(new NextRequest('https://app.example.invalid/api/documents', { method: 'POST', headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}) }, body: JSON.stringify(ask()) }));
+    for (const origin of [null, 'https://evil.example.invalid']) {
+      const response = await send(origin);
+      expect(response.status).toBe(403);
+      expect(response.headers.get('cache-control')).toContain('no-store');
+    }
+    expect((await send('https://app.example.invalid')).status).toBe(401);
+  } finally { if (previous === undefined) delete process.env.APP_ORIGIN; else process.env.APP_ORIGIN = previous; }
 });
 
 test('a job is produced once, sealed on disk and opened only by its company', async () => {

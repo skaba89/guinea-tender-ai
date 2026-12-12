@@ -57,7 +57,7 @@ async function dossier(input: FactoryInput, tools: Tools) {
     entries.push({ path: `05_Pieces_administratives/${String(index + 1).padStart(2, '0')}_${ascii(piece.label, 60)}.${extension}`, bytes: await tools.openPiece(piece), status: 'pièce déposée' });
     await tools.progress(Math.round(entries.length / count * 95));
   }
-  const draft = input.bid.approvedVersion === null || entries.some(entry => entry.status === 'brouillon');
+  const draft = input.bid.approvedVersion === null || input.leftOutSections.length > 0 || entries.some(entry => entry.status === 'brouillon');
   const control = await tools.renderPdf(renderHtml(controlDocument(input, entries)));
   entries.push({ path: '99_Interne_a_retirer/Fiche_de_controle.pdf', bytes: control, status: 'usage interne' });
 
@@ -67,7 +67,7 @@ async function dossier(input: FactoryInput, tools: Tools) {
     bid: { id: input.bid.id, stage: input.bid.stage, version: input.bid.version, approvedVersion: input.bid.approvedVersion, approvedAt: input.bid.approvedAt },
     memoir: {
       missingSections: input.missingSections,
-      unvalidatedSections: input.sections.filter(section => !section.validated).map(section => section.title),
+      unvalidatedSections: [...input.leftOutSections, ...input.sections.filter(section => !section.validated).map(section => section.title)],
       unsourcedClaims: input.sections.filter(section => section.unverified.length).map(section => ({ section: section.title, count: section.unverified.length })),
     },
     financialOffer: input.schedule && { version: input.schedule.version, status: input.schedule.validated ? 'validée' : 'brouillon' },

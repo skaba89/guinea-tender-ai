@@ -24,7 +24,7 @@ function draftNotice(input: FactoryInput, own: string[]) {
 export function memoirDocument(input: FactoryInput): FactoryDocument {
   // Approving a bid does not check its sections. The copy for the buyer does not name the missing ones;
   // the page, the manifest and the control sheet do.
-  const missing = input.bid.approvedVersion === null ? input.missingSections.length : 0, open = input.sections.filter(section => !section.validated).length;
+  const missing = input.bid.approvedVersion === null ? input.missingSections.length : 0, open = input.sections.filter(section => !section.validated).length + input.leftOutSections.length;
   return {
     kicker: 'Mémoire technique', title: input.tender.title, company: input.company.legalName, reference: reference(input),
     draft: draftNotice(input, [
@@ -38,6 +38,7 @@ export function memoirDocument(input: FactoryInput): FactoryDocument {
     ],
     blocks: [
       ...input.sections.flatMap((section): Block[] => [heading(section.title), ...(section.validated ? [] : [{ type: 'notice', text: 'Section en brouillon, non validée.' } as Block]), ...readBody(section.body)]),
+      ...(input.leftOutSections.length ? [heading('Sections non validées, non incluses'), { type: 'list', ordered: false, items: input.leftOutSections } as Block] : []),
       ...(missing ? [heading('Sections à rédiger'), { type: 'list', ordered: false, items: input.missingSections } as Block] : []),
     ],
   };
@@ -155,6 +156,7 @@ export function pointsToCheck(input: FactoryInput): string[] {
     ...(input.bid.approvedVersion === null ? ['La candidature n’est pas approuvée : tous les documents portent la mention « brouillon ».'] : []),
     ...(input.tender.demo ? ['L’avis est une donnée de démonstration, pas une publication officielle.'] : []),
     ...input.missingSections.map(title => `Mémoire : section « ${title} » absente.`),
+    ...input.leftOutSections.map(title => `Mémoire : section « ${title} » non validée, laissée hors du dossier.`),
     ...input.sections.filter(section => !section.validated).map(section => `Mémoire : section « ${section.title} » non validée.`),
     ...input.sections.flatMap(section => section.unverified.map(claim => `Mémoire, « ${section.title} », affirmation sans source : ${claim}`)),
     ...(input.requirements.length ? [] : ['Aucune exigence extraite du dossier n’est rattachée à la candidature.']),
