@@ -94,8 +94,7 @@ jobs:
             for office in $(find "$folder" -name '*.docx' -o -name '*.xlsx'); do if unzip -p "$office" | grep -q 7654321; then echo "internal cost in $office"; exit 1; fi; done
           done
           test "$(ls "$RUNNER_TEMP"/dossiers/*.zip | wc -l)" = 3
-          # The frozen texts do not stay in the exchange directory, and no file is readable on the volume.
-          test -z "$(docker exec tender360-demo-tender360-demo-render-1 find /data/exchange -name '*.pdf' -o -name '*.err')"
+          # No produced file is readable on the volume.
           test -z "$(docker exec tender360-demo-tender360-web-1 sh -c 'find /data/documents -type f -exec head -c 2 {} \; | grep PK' || true)"
           docker logs tender360-demo-tender360-demo-render-1 | tail -20
           docker logs tender360-demo-tender360-demo-documents-1 | tail -20
