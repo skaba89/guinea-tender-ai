@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { Building2, LogOut } from 'lucide-react';
+import { Building2, LogOut, UserRound } from 'lucide-react';
 import { Brand } from '@/components/brand';
 import { CompanyProvider, useCompany, type CompanyOption } from '@/components/company-context';
 import { OfflineSyncIndicator } from '@/components/offline-sync-indicator';
@@ -49,8 +49,17 @@ function WorkspaceSidebar({ userName }: { userName: string }) {
             );
           })}
         </SidebarContent>
-        <SidebarFooter className="border-t border-sidebar-border px-4 py-3">
-          <p className="truncate text-sm" title={userName}>{userName}</p>
+        <SidebarFooter className="border-t border-sidebar-border">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton asChild size="lg" isActive={active === 'account'}>
+                <Link href="/workspace/account" aria-current={active === 'account' ? 'page' : undefined} onClick={() => setOpenMobile(false)}>
+                  <UserRound aria-hidden="true" />
+                  <span className="min-w-0"><span className="block truncate" title={userName}>{userName}</span><span className="block text-xs">Mon compte</span></span>
+                </Link>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
         </SidebarFooter>
       </nav>
     </Sidebar>

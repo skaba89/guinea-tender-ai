@@ -27,6 +27,8 @@ const people = [
   { key: 'viewer', name: 'Ibrahima Fictif', email: 'lecteur@e2e.invalid' },
   { key: 'other', name: 'Mariama Fictive', email: 'autre@e2e.invalid' },
   { key: 'newcomer', name: 'Sekou Fictif', email: 'nouveau@e2e.invalid' },
+  // Changes their password: no other test signs in with this account.
+  { key: 'changer', name: 'Oumou Fictive', email: 'compte@e2e.invalid' },
 ] as const;
 
 const subjects = [
@@ -55,6 +57,7 @@ try {
   const second = await createCompanyForUser(web, accounts.owner.userId, { ...profile, legalName: 'Société Fictive Gamma SA' });
   const other = await createCompanyForUser(web, accounts.other.userId, { ...profile, legalName: 'Société Fictive Bêta SARL' });
   await withCompanyScope(web, company.id, tx => tx.companyMembership.createMany({ data: (['approver', 'member', 'viewer'] as const).map(role => ({ companyId: company.id, userId: accounts[role].userId, role })) }));
+  await withCompanyScope(web, second.id, tx => tx.companyMembership.create({ data: { companyId: second.id, userId: accounts.changer.userId, role: 'member' } }));
 
   const now = new Date(), observations: string[] = [];
   for (let index = 0; index < Number(values.notices); index += 1) {

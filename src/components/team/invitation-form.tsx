@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { ShieldCheck } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -72,7 +73,10 @@ export function InvitationForm() {
                     <div className="space-y-1.5"><Label htmlFor="confirmation">Confirmer le mot de passe</Label><Input id="confirmation" type="password" required maxLength={256} autoComplete="new-password" value={fields.confirmation} onChange={set('confirmation')} /></div>
                     <div className="space-y-2 rounded-md border bg-muted/40 p-4 text-sm">
                       <p className="font-medium">Double authentification</p>
-                      <p className="text-muted-foreground">Ajoutez ce compte dans votre application d’authentification, en saisissant la clé ou en ouvrant le lien depuis votre téléphone.</p>
+                      <p className="text-muted-foreground">Ajoutez ce compte dans votre application d’authentification : scannez le code, saisissez la clé, ou ouvrez le lien si vous êtes sur votre téléphone.</p>
+                      {/* Drawn in the browser. White margin in every theme, or phones cannot read it. */}
+                      <QRCodeSVG value={invitation.enrollment.uri} size={192} level="M" marginSize={4} role="img" aria-label="Code QR à scanner avec l’application d’authentification" className="h-auto w-full max-w-48 rounded-md border" data-testid="totp-qr" />
+                      <p className="text-muted-foreground">Clé à saisir à la main :</p>
                       <p className="break-all font-mono text-sm" data-testid="totp-secret">{secret.match(/.{1,4}/g)?.join(' ')}</p>
                       <a className="text-primary underline underline-offset-4" href={invitation.enrollment.uri}>Ouvrir l’application d’authentification</a>
                     </div>

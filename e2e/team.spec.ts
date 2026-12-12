@@ -27,12 +27,20 @@ test.describe('an owner', () => {
     const link = await invite(page, email, 'Membre');
 
     const guest = await (await browser.newContext()).newPage();
+    const requested: string[] = [], logged: string[] = [];
+    guest.on('request', request => requested.push(request.url()));
+    guest.on('console', message => logged.push(message.text()));
     await guest.goto(link);
     await expect(guest.getByRole('heading', { name: 'Rejoindre Société Fictive Alpha SARL' })).toBeVisible();
     await guest.getByLabel('Nom et prénom').fill('Kadiatou Fictive');
     await guest.getByLabel(/^Choisir un mot de passe/).fill(password);
     await guest.getByLabel('Confirmer le mot de passe').fill(password);
-    const secret = decodeBase32(await guest.getByTestId('totp-secret').innerText());
+    const key = (await guest.getByTestId('totp-secret').innerText()).replace(/\s/g, '');
+    const secret = decodeBase32(key);
+    await expect(guest.getByRole('img', { name: /^Code QR/ })).toBeVisible();
+    // The code is drawn here: nothing is asked from another site, and the key is in no request.
+    expect(requested.filter(url => /^https?:/.test(url) && new URL(url).origin !== new URL(link).origin)).toEqual([]);
+    expect([...requested, ...logged].filter(text => text.includes(key))).toEqual([]);
     await guest.getByLabel('Code à six chiffres').fill(totpCode(secret, Math.floor(Date.now() / 30000)));
     await guest.getByRole('button', { name: 'Créer mon compte et rejoindre' }).click();
     await expect(guest).toHaveURL(/\/workspace$/);
