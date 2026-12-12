@@ -14,7 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { ErrorState, LoadingState, PageHeader, WorkspacePage } from '@/components/workspace-ui';
-import { ApiError, errorText, fetchJson, withQuery } from '@/lib/fetch-json';
+import { api, ApiError, errorMessage, withQuery } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 import { workspaceHref, workspacePageExists } from '@/lib/workspace-navigation';
 
@@ -102,11 +102,11 @@ function Explorer({ companyId }: { companyId: string }) {
   useEffect(() => { const timer = setTimeout(() => { setFilter(current => ({ ...current, query: typed.trim() })); setPage(1); }, 300); return () => clearTimeout(timer); }, [typed]);
   const change = (patch: Partial<typeof emptyFilter>) => { setFilter(current => ({ ...current, ...patch })); setPage(1); };
 
-  const listing = useQuery({ queryKey: ['notices', companyId, filter, page], queryFn: ({ signal }) => fetchJson<Listing>(withQuery('/api/opportunities', { companyId, ...filter, page }), { signal }), placeholderData: keepPreviousData });
+  const listing = useQuery({ queryKey: ['notices', companyId, filter, page], queryFn: ({ signal }) => api<Listing>(withQuery('/api/opportunities', { companyId, ...filter, page }), { signal }), placeholderData: keepPreviousData });
   const mark = useMutation({
-    mutationFn: (input: { identity: string; favorite?: boolean; read?: boolean }) => fetchJson('/api/opportunities/marks', { method: 'POST', body: { companyId, ...input } }),
+    mutationFn: (input: { identity: string; favorite?: boolean; read?: boolean }) => api('/api/opportunities/marks', { method: 'POST', body: { companyId, ...input } }),
     onSuccess: () => { client.invalidateQueries({ queryKey: ['notices', companyId] }); client.invalidateQueries({ queryKey: ['opportunity', companyId] }); },
-    onError: error => toast.error(errorText(error)),
+    onError: error => toast.error(errorMessage(error)),
   });
   function open(item: { identity: string; read?: boolean }) {
     setOpened(item.identity);
@@ -130,7 +130,7 @@ function Explorer({ companyId }: { companyId: string }) {
         </CardContent>
       </Card>
 
-      {listing.isPending ? <LoadingState /> : listing.isError ? <ErrorState message={errorText(listing.error)} onRetry={() => void listing.refetch()} /> : data && (
+      {listing.isPending ? <LoadingState /> : listing.isError ? <ErrorState message={errorMessage(listing.error)} onRetry={() => void listing.refetch()} /> : data && (
         <section aria-label="Résultats" className="space-y-3">
           <p role="status" className="text-muted-foreground text-sm">{data.total} avis{data.truncated && ' — seuls les avis vus le plus récemment sont proposés'}</p>
           {data.total === 0 && <Card><CardContent className="space-y-3 text-sm"><p>Aucun avis ne correspond à ces critères.</p>{filter.status !== 'all' && <Button variant="outline" size="sm" onClick={() => change({ status: 'all' })}>Inclure les avis clos</Button>}</CardContent></Card>}
@@ -162,11 +162,11 @@ function Explorer({ companyId }: { companyId: string }) {
 function NoticeSheet({ companyId, identity, onOpen, onClose }: { companyId: string; identity: string | null; onOpen: (item: { identity: string }) => void; onClose: () => void }) {
   const client = useQueryClient();
   const { can } = useCompany();
-  const detail = useQuery({ queryKey: ['opportunity', companyId, identity], enabled: identity !== null, queryFn: ({ signal }) => fetchJson<Detail>(withQuery('/api/opportunities/detail', { companyId, identity: identity ?? '' }), { signal }) });
+  const detail = useQuery({ queryKey: ['opportunity', companyId, identity], enabled: identity !== null, queryFn: ({ signal }) => api<Detail>(withQuery('/api/opportunities/detail', { companyId, identity: identity ?? '' }), { signal }) });
   const create = useMutation({
-    mutationFn: (notice: Detail) => fetchJson<{ id: string }>('/api/bids/drafts', { method: 'POST', body: { companyId, title: notice.observation.title.slice(0, 500), observationId: notice.observationId } }),
+    mutationFn: (notice: Detail) => api<{ id: string }>('/api/bids/drafts', { method: 'POST', body: { companyId, title: notice.observation.title.slice(0, 500), observationId: notice.observationId } }),
     onSuccess: () => { toast.success('Candidature créée.'); for (const queryKey of [['opportunity', companyId, identity], ['drafts', companyId], ['cockpit', companyId]]) void client.invalidateQueries({ queryKey }); },
-    onError: error => toast.error(error instanceof ApiError && error.status === 409 ? 'Cet avis n’est plus ouvert ou vient d’être modifié. Actualisez la page.' : errorText(error)),
+    onError: error => toast.error(error instanceof ApiError && error.status === 409 ? 'Cet avis n’est plus ouvert ou vient d’être modifié. Actualisez la page.' : errorMessage(error)),
   });
   const notice = detail.data, details = notice?.observation.details;
   return (
@@ -174,7 +174,7 @@ function NoticeSheet({ companyId, identity, onOpen, onClose }: { companyId: stri
       <SheetContent className="w-full gap-0 overflow-y-auto sm:max-w-xl">
         <SheetHeader className="pr-12"><SheetTitle className="leading-snug break-words">{notice?.observation.title ?? 'Avis'}</SheetTitle><SheetDescription>{notice ? `${notice.observation.externalReference} · ${notice.observation.issuer}` : 'Détail de l’avis'}</SheetDescription></SheetHeader>
         <div className="space-y-6 p-4 pt-0 text-sm">
-          {detail.isPending ? <LoadingState /> : detail.isError ? <ErrorState message={errorText(detail.error)} onRetry={() => void detail.refetch()} /> : notice && <>
+          {detail.isPending ? <LoadingState /> : detail.isError ? <ErrorState message={errorMessage(detail.error)} onRetry={() => void detail.refetch()} /> : notice && <>
             <div className="flex flex-wrap items-center gap-2"><StatusBadge status={notice.status} />{details?.absentFromSource && <Badge variant="destructive">N’est plus publié par la source</Badge>}</div>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2">
               {([
