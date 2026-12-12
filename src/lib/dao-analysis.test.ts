@@ -70,6 +70,15 @@ test('the quota is reserved before the model is called, again on later batches, 
   expect(calls).toBe(10);
 });
 
+test('an outage of the Gateway consumes a single unit, however many times the analysis is resumed', async () => {
+  const stored = await store([longPage(1)]);
+  let reserved = 0, failures = 3;
+  const options = { useModel: true, reserve: async () => { reserved++; return true; }, ask: async () => { if (failures-- > 0) throw new GatewayError('unavailable'); return says('AUCUNE')(); } };
+  for (let attempt = 0; attempt < 3; attempt++) expect(await analyseNextBatch(db, scope(stored.id), options)).toMatchObject({ errorCode: 'unavailable', metrics: { nextBatch: 0 } });
+  expect(await analyseNextBatch(db, scope(stored.id), options)).toMatchObject({ errorCode: null, metrics: { nextBatch: 1, gatewayFailures: 3 } });
+  expect(reserved).toBe(1);
+});
+
 test('two calls at once never analyse the same batch', async () => {
   const stored = await store([page(1, 'Le candidat doit signer son offre.')]);
   let release = () => {};
@@ -103,11 +112,15 @@ test('decisions are human, traced, and refused on a stale screen', async () => {
   expect(validated.requirements[0]).toMatchObject({ review: 'validated', reviewedBy: 'bob', title: 'Attestation fiscale', quote: item.quote });
   expect(await code(decide(ready.revision, { review: 'rejected' }))).toBe('conflict');
   expect(validated.summary).toMatchObject({ validated: 1, toJustify: 1, unmet: 0 });
+  const optional = await decide(validated.revision, { mandatory: 'no' });
+  const back = await decide(optional.revision, { mandatory: 'yes' });
+  const traces = await admin.auditEvent.findMany({ where: { entityId: stored.id, action: 'dao.mandatory_changed' }, orderBy: { createdAt: 'asc' } });
+  expect(traces.map(trace => [trace.actorId, JSON.parse(trace.detailsJson)])).toEqual([['bob', { requirementId: item.id, from: 'yes', to: 'no' }], ['bob', { requirementId: item.id, from: 'no', to: 'yes' }]]);
   const foreign = await admin.knowledgeContent.create({ data: { companyId: other, title: 'B', text: 'texte', approved: true } });
   const unapproved = await admin.knowledgeContent.create({ data: { companyId: own, title: 'A', text: 'texte' } });
-  for (const id of [foreign.id, unapproved.id]) expect(await code(decide(validated.revision, { evidence: { kind: 'knowledge', id } }))).toBe('evidence_not_found');
+  for (const id of [foreign.id, unapproved.id]) expect(await code(decide(back.revision, { evidence: { kind: 'knowledge', id } }))).toBe('evidence_not_found');
   const proof = await admin.vaultDocument.create({ data: { companyId: own, kind: 'tax', label: 'Quitus fiscal', createdBy: 'alice' } });
-  const justified = await decide(validated.revision, { compliance: 'met', evidence: { kind: 'vault', id: proof.id } });
+  const justified = await decide(back.revision, { compliance: 'met', evidence: { kind: 'vault', id: proof.id } });
   expect(justified.requirements[0].evidence).toEqual({ kind: 'vault', id: proof.id, label: 'Quitus fiscal' });
   expect(justified.summary.toJustify).toBe(0);
   const manual = { title: 'Caution', section: 'financial' as const, mandatory: 'yes' as const, page: 1 };

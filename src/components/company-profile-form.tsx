@@ -70,7 +70,7 @@ function ProfileFields({ profile, readOnly, submitLabel, onSave }: {
         </div>
         <fieldset className="space-y-3">
           <legend className="text-sm font-medium">Pays d’intervention</legend>
-          <div className="grid max-h-64 gap-x-4 gap-y-3 overflow-y-auto rounded-md border p-4 sm:grid-cols-2 lg:grid-cols-3" tabIndex={0} role="group" aria-label="Liste des pays d’intervention">
+          <div className="relative grid max-h-64 gap-x-4 gap-y-3 overflow-y-auto rounded-md border p-4 sm:grid-cols-2 lg:grid-cols-3" tabIndex={0} role="group" aria-label="Liste des pays d’intervention">
             {[...africanCountries, ...extra].map(({ code, name }) => (
               <div key={code} className="flex items-center gap-2">
                 <Checkbox id={`country-${code}`} checked={operating.has(code)} disabled={readOnly || busy} onCheckedChange={checked => setOperating(current => {

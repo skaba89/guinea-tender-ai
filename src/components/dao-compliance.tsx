@@ -18,6 +18,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { EmptyState, ErrorState, LoadingState, PageHeader, Panel, WorkspacePage } from '@/components/workspace-ui';
 import type { DaoRequirement, viewAnalysis } from '@/lib/dao-analysis';
 import { api, ApiError, errorMessage, withQuery } from '@/lib/api-client';
+import { uploadForm } from '@/lib/file-transfer';
 
 type Analysis = ReturnType<typeof viewAnalysis>;
 type Listed = { id: string; bidDraftId: string | null; fileName: string; status: string; createdAt: string; pages: number; summary: Analysis['summary'] };
@@ -50,7 +51,7 @@ function UploadPanel({ companyId, services, drafts, onStored }: { companyId: str
       if (draftId) form.set('bidDraftId', draftId);
       if (manual) form.set('manual', 'true');
       form.set('file', file as File);
-      return api<Analysis>('/api/dao/analyses', { method: 'POST', body: form });
+      return uploadForm('/api/dao/analyses', form).then(response => response.json() as Promise<Analysis>);
     },
     onSuccess: analysis => { setFile(null); if (input.current) input.current.value = ''; onStored(analysis); },
   });
@@ -216,7 +217,7 @@ function AnalysisView({ companyId, id, assistant, onDeleted }: { companyId: stri
     onSuccess: analysis => { update(analysis); setForm(null); }, onError: failed,
   });
   const addFile = useMutation({
-    mutationFn: (file: File) => { const body = new FormData(); body.set('companyId', companyId); body.set('analysisId', id); body.set('file', file); return api<Analysis>('/api/dao/analyses', { method: 'POST', body }); },
+    mutationFn: (file: File) => { const body = new FormData(); body.set('companyId', companyId); body.set('analysisId', id); body.set('file', file); return uploadForm('/api/dao/analyses', body).then(response => response.json() as Promise<Analysis>); },
     onSuccess: analysis => { update(analysis); toast.success('Partie ajoutée.'); }, onError: failed,
   });
   const remove = useMutation({

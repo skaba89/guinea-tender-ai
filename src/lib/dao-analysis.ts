@@ -44,6 +44,8 @@ const metricsSchema = z.object({
   modelCalls: z.number().default(0), modelMs: z.number().default(0), slowestCallMs: z.number().default(0),
   promptTokens: z.number().default(0), completionTokens: z.number().default(0),
   invalidAnswers: z.number().default(0), gatewayFailures: z.number().default(0), ruleOnlyBatches: z.number().default(0),
+  // Quota units already taken: one for each started group of batches, whatever the number of attempts.
+  reservedUnits: z.number().int().default(0),
   lease: z.object({ owner: z.string(), expiresAt: z.number() }).nullable().default(null),
 });
 export type AnalysisMetrics = z.infer<typeof metricsSchema>;
@@ -160,14 +162,22 @@ export async function analyseNextBatch(db: PrismaClient, scope: { companyId: str
     // Checked before the call to the model, and locked when its answer is saved.
     if (row.bidDraftId && !await tx.bidDraft.findFirst({ where: { id: row.bidDraftId, stage: 'drafting' }, select: { id: true } })) throw new DaoAnalysisError('draft_locked');
     await tx.daoAnalysis.update({ where: { id: row.id }, data: { status: 'analyzing', metricsJson: JSON.stringify({ ...metrics, lease: { owner, expiresAt: Date.now() + LEASE_MS } }) } });
-    return { index: metrics.nextBatch, batch: batches[metrics.nextBatch], pages };
+    return { index: metrics.nextBatch, batch: batches[metrics.nextBatch], pages, reservedUnits: metrics.reservedUnits };
   });
 
   let answer: GatewayAnswer | null = null, failure: GatewayError['code'] | 'quota' | null = null;
   if (work && options.useModel) {
     try {
-      if (work.index % BATCHES_PER_UNIT === 0 && options.reserve && !await options.reserve()) failure = 'quota';
-      else answer = await (options.ask ?? gatewayChat)(selectionPrompt(work.batch), MAX_ANSWER_TOKENS);
+      const units = Math.floor(work.index / BATCHES_PER_UNIT) + 1;
+      if (options.reserve && work.reservedUnits < units) {
+        if (!await options.reserve()) failure = 'quota';
+        // Saved before the call: a failure of the Gateway, however often repeated, costs nothing more.
+        else await withCompanyScope(db, scope.companyId, async tx => {
+          const { metrics } = await lockAnalysis(tx, scope.companyId, scope.id);
+          await tx.daoAnalysis.update({ where: { id: scope.id }, data: { metricsJson: JSON.stringify({ ...metrics, reservedUnits: units }) } });
+        });
+      }
+      if (!failure) answer = await (options.ask ?? gatewayChat)(selectionPrompt(work.batch), MAX_ANSWER_TOKENS);
     }
     catch (error) { failure = error instanceof GatewayError ? error.code : 'unavailable'; }
   }
@@ -227,11 +237,13 @@ export async function reviewRequirements(tx: TenantTx, input: { companyId: strin
   if (metrics.revision !== input.revision) throw new DaoAnalysisError('conflict');
   await lockDraft(tx, input.companyId, row.bidDraftId);
   const now = new Date().toISOString(), byId = new Map(requirements.map(item => [item.id, item]));
+  const characters: { requirementId: string; from: string; to: string }[] = [];
   for (const { id, evidence, review, ...fields } of input.changes) {
     const item = byId.get(id);
     if (!item) throw new DaoAnalysisError('unknown_requirement');
     const next = { ...item, ...fields };
     if (review && review !== item.review) Object.assign(next, { review, reviewedBy: review === 'pending' ? null : input.userId, reviewedAt: review === 'pending' ? null : now });
+    if (next.mandatory !== item.mandatory) characters.push({ requirementId: id, from: item.mandatory, to: next.mandatory });
     if (evidence !== undefined) next.evidence = evidence ? await resolveEvidence(tx, input.companyId, evidence) : null;
     if ((fields.compliance || evidence) && next.review !== 'validated') throw new DaoAnalysisError('not_validated');
     byId.set(id, next);
@@ -251,6 +263,8 @@ export async function reviewRequirements(tx: TenantTx, input: { companyId: strin
     validated: input.changes.filter(change => change.review === 'validated').length, rejected: input.changes.filter(change => change.review === 'rejected').length,
     complianceChanges: input.changes.filter(change => change.compliance !== undefined || change.evidence !== undefined).length, added: input.add ? 1 : 0,
   } });
+  // Making a requirement optional removes a blocking point: each change is traced on its own.
+  for (const details of characters) await recordAudit(tx, { companyId: input.companyId, actorId: input.userId, entityType: 'dao_analysis', entityId: row.id, action: 'dao.mandatory_changed', details });
   return viewAnalysis(updated);
 }
 

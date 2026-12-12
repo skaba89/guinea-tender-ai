@@ -1,26 +1,100 @@
+# Isolated acceptance environment (REC). Loopback only, disposable data.
+#
+#   deploy/rec/up.sh            # generates deploy/rec/.env, builds, starts, waits
+#   deploy/rec/demo.sh <dir>    # fictitious company and accounts, can be run again
+#
+# Order: database, versioned migrations as the owner, restricted login roles, then the
+# web server (tender360_web) and the worker (tender360_jobs). Neither runs as the owner.
+name: tender360-rec
+
+x-restricted: &restricted
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 256
+  restart: unless-stopped
+
 services:
-  app:
-    build:
-      context: ../..
-      dockerfile: deploy/app/Dockerfile
-    ports:
-      - "127.0.0.1:3301:3000"
+  db:
+    image: postgres:16
     environment:
-      DATABASE_URL: file:/data/rec.db
-      ENABLE_DAO_AI: "false"
-      ENABLE_PILOT_LOGIN: "false"
-      ENABLE_PUBLISHER_COLLECTION: "false"
-      ALLOW_DEMO_SEED: "false"
-      ENABLE_LEGACY_ANALYSIS_DEMO: "false"
-    volumes:
-      - ./data:/data
+      POSTGRES_USER: tender360_owner
+      POSTGRES_PASSWORD: ${REC_OWNER_PASSWORD:?}
+      POSTGRES_DB: tender360
+    ports: ["127.0.0.1:${REC_DB_PORT:-55475}:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    mem_limit: 512m
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "tender360_owner", "-d", "tender360"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: { context: ../.., dockerfile: deploy/app/Dockerfile, target: jobs }
+    image: tender360-jobs:rec
+    command: ["bunx", "prisma", "migrate", "deploy", "--schema", "prisma/postgres/schema.prisma"]
+    environment:
+      DATABASE_URL: postgresql://tender360_owner:${REC_OWNER_PASSWORD:?}@db:5432/tender360
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    depends_on:
+      db: { condition: service_healthy }
+
+  roles:
+    image: postgres:16
+    entrypoint: ["sh", "-c", "exec psql -h db -U tender360_owner -d tender360 -v app_password=\"$$APP_PASSWORD\" -v worker_password=\"$$WORKER_PASSWORD\" -f /create-runtime-roles.sql"]
+    environment:
+      PGPASSWORD: ${REC_OWNER_PASSWORD:?}
+      APP_PASSWORD: ${REC_APP_PASSWORD:?}
+      WORKER_PASSWORD: ${REC_WORKER_PASSWORD:?}
+    volumes: ["../../scripts/create-runtime-roles.sql:/create-runtime-roles.sql:ro"]
+    mem_limit: 128m
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  app:
+    <<: *restricted
+    build: { context: ../.., dockerfile: deploy/app/Dockerfile, target: runtime }
+    image: tender360-app:rec
+    environment:
+      DATABASE_URL: postgresql://tender360_web:${REC_APP_PASSWORD:?}@db:5432/tender360
+      APP_ORIGIN: ${REC_APP_ORIGIN:-http://localhost:3302}
+      ENABLE_PILOT_LOGIN: ${REC_ENABLE_LOGIN:-false}
+      MFA_ENCRYPTION_KEY_HEX: ${REC_MFA_KEY:?}
+      LOGIN_RATE_KEY_HEX: ${REC_LOGIN_RATE_KEY:?}
+      VAULT_STORAGE_ROOT: /data/vault
+      VAULT_KEYS: rec:${REC_VAULT_KEY:?}
+      VAULT_CURRENT_KEY: rec
+      ENABLE_DAO_AI: "false"
+    volumes: ["vault:/data/vault"]
+    ports: ["127.0.0.1:${REC_APP_PORT:-3302}:3000"]
     mem_limit: 1g
-    cpus: 2
-    pids_limit: 128
+    depends_on:
+      roles: { condition: service_completed_successfully }
     healthcheck:
       test: ["CMD", "bun", "-e", "const r=await fetch('http://127.0.0.1:3000/api/ready');if(!r.ok)process.exit(1)"]
       interval: 5s
       timeout: 4s
       retries: 12
+
+  worker:
+    <<: *restricted
+    image: tender360-jobs:rec
+    environment:
+      DATABASE_URL: postgresql://tender360_jobs:${REC_WORKER_PASSWORD:?}@db:5432/tender360
+      ENABLE_PUBLISHER_COLLECTION: ${REC_ENABLE_COLLECTION:-false}
+      APPROVED_PUBLISHER_SOURCES: ${REC_COLLECTION_SOURCES:-world-bank}
+    mem_limit: 512m
+    depends_on:
+      roles: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "bun", "scripts/worker.ts", "--health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+volumes:
+  pgdata:
+  vault:
