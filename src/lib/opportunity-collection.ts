@@ -13,7 +13,7 @@ export type IngestionCounts = {
 type Latest = { fingerprint: string; observation: TenderObservation };
 
 async function latestByIdentity(tx: Prisma.TransactionClient, country: string) {
-  const rows = await tx.tenderObservationVersion.findMany({ where: { sourceId: 'world-bank', provenance: 'verified_source' }, orderBy: [{ fetchedAt: 'desc' }, { id: 'desc' }], select: { identity: true, fingerprint: true, payloadJson: true } });
+  const rows = await tx.tenderObservationVersion.findMany({ where: { sourceId: 'world-bank', provenance: 'verified_source', payloadJson: { contains: `"country":"${country}"` } }, orderBy: [{ fetchedAt: 'desc' }, { id: 'desc' }], select: { identity: true, fingerprint: true, payloadJson: true } });
   const latest = new Map<string, Latest>();
   for (const row of rows) {
     if (latest.has(row.identity)) continue;

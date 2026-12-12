@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { companyProfileSchema } from './company-profile';
-import { latestNotices } from './opportunity-catalog';
+import { currentStatus, latestNotices } from './opportunity-catalog';
 import { rankOpportunities } from './opportunity-ranking';
 import { withCompanyScope } from './tenant-scope';
 
@@ -8,7 +8,8 @@ import { withCompanyScope } from './tenant-scope';
 export async function getRankedOpportunities(db: PrismaClient, companyId: string, now = new Date()) {
   const company = await withCompanyScope(db, companyId, tx => tx.company.findUniqueOrThrow({ where: { id: companyId }, select: { profileJson: true } }));
   const profile = companyProfileSchema.parse(JSON.parse(company.profileJson));
-  const notices = await latestNotices(db);
+  // Awards and past deadlines stay searchable in the catalogue; nothing can be prepared for them.
+  const notices = (await latestNotices(db)).notices.filter(notice => currentStatus(notice.observation, now) !== 'closed');
   const ids = new Map(notices.map(notice => [notice.identity, notice.observationId]));
   const ranked = rankOpportunities(profile, notices.map(notice => notice.observation), now);
   return {
