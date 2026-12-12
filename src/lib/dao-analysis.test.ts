@@ -1,10 +1,6 @@
 /// <reference types="bun-types" />
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { PrismaClient } from '@prisma/client';
-import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import type { PrismaClient } from '@prisma/client';
 import { NextRequest } from 'next/server';
 import { POST as remove } from '../app/api/dao/analyses/delete/route';
 import { GET as detail } from '../app/api/dao/analyses/detail/route';
@@ -14,17 +10,15 @@ import { POST as step } from '../app/api/dao/analyses/step/route';
 import { analyseNextBatch, DaoAnalysisError, deleteAnalysis, readPage, reviewRequirements, storeReadPages } from './dao-analysis';
 import { GatewayError, type GatewayAnswer } from './dsig-gateway';
 import { withCompanyScope } from './tenant-scope';
+import { openTestDatabase } from '../test-support/database';
 
-let dir: string, db: PrismaClient, own: string, other: string;
+let db: PrismaClient, admin: PrismaClient, close: () => Promise<void>, own: string, other: string;
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'tender360-dao-'));
-  const url = 'file:' + join(dir, 'test.db');
-  execFileSync('bun', ['x', 'prisma', 'db', 'push', '--skip-generate'], { env: { ...process.env, DATABASE_URL: url }, stdio: 'pipe' });
-  db = new PrismaClient({ datasourceUrl: url });
-  own = (await db.company.create({ data: { legalName: 'A', country: 'GN', profileJson: '{}' } })).id;
-  other = (await db.company.create({ data: { legalName: 'B', country: 'GN', profileJson: '{}' } })).id;
+  ({ db, admin, close } = await openTestDatabase());
+  own = (await admin.company.create({ data: { legalName: 'A', country: 'GN', profileJson: '{}' } })).id;
+  other = (await admin.company.create({ data: { legalName: 'B', country: 'GN', profileJson: '{}' } })).id;
 }, 60_000);
-afterAll(async () => { await db.$disconnect(); await rm(dir, { recursive: true, force: true }); });
+afterAll(() => close());
 
 let files = 0;
 const page = (number: number, text: string) => ({ page: number, text, method: 'text_layer', confidence: null, reason: null });
@@ -46,7 +40,7 @@ test('the model designates passages, word rules complete it and every quote is v
     [1, 'Le candidat doit fournir une attestation fiscale.', 'rule', 'administrative', 'yes', 'pending'],
     [2, 'Deux camions-bennes sur le chantier.', 'model', 'technical', 'yes', 'pending'],
   ]);
-  expect(await db.auditEvent.count({ where: { entityId: stored.id, action: 'dao.analysed' } })).toBe(1);
+  expect(await admin.auditEvent.count({ where: { entityId: stored.id, action: 'dao.analysed' } })).toBe(1);
 });
 
 test('a failure keeps the work done, the analysis resumes at the same batch and works without any model', async () => {
@@ -109,10 +103,10 @@ test('decisions are human, traced, and refused on a stale screen', async () => {
   expect(validated.requirements[0]).toMatchObject({ review: 'validated', reviewedBy: 'bob', title: 'Attestation fiscale', quote: item.quote });
   expect(await code(decide(ready.revision, { review: 'rejected' }))).toBe('conflict');
   expect(validated.summary).toMatchObject({ validated: 1, toJustify: 1, unmet: 0 });
-  const foreign = await db.knowledgeContent.create({ data: { companyId: other, title: 'B', text: 'texte', approved: true } });
-  const unapproved = await db.knowledgeContent.create({ data: { companyId: own, title: 'A', text: 'texte' } });
+  const foreign = await admin.knowledgeContent.create({ data: { companyId: other, title: 'B', text: 'texte', approved: true } });
+  const unapproved = await admin.knowledgeContent.create({ data: { companyId: own, title: 'A', text: 'texte' } });
   for (const id of [foreign.id, unapproved.id]) expect(await code(decide(validated.revision, { evidence: { kind: 'knowledge', id } }))).toBe('evidence_not_found');
-  const proof = await db.vaultDocument.create({ data: { companyId: own, kind: 'tax', label: 'Quitus fiscal', createdBy: 'alice' } });
+  const proof = await admin.vaultDocument.create({ data: { companyId: own, kind: 'tax', label: 'Quitus fiscal', createdBy: 'alice' } });
   const justified = await decide(validated.revision, { compliance: 'met', evidence: { kind: 'vault', id: proof.id } });
   expect(justified.requirements[0].evidence).toEqual({ kind: 'vault', id: proof.id, label: 'Quitus fiscal' });
   expect(justified.summary.toJustify).toBe(0);
@@ -141,21 +135,21 @@ test('a document that was not read accepts typed requirements, marked as not com
 });
 
 test('requirements are frozen with the bid they belong to', async () => {
-  const notice = await db.tenderObservationVersion.create({ data: { identity: 'i', fingerprint: 'f', sourceId: 's', externalReference: 'r', provenance: 'demo', payloadJson: '{}', fetchedAt: new Date() } });
-  const draft = await db.bidDraft.create({ data: { companyId: own, observationId: notice.id, title: 'Dossier', createdBy: 'alice' } });
+  const notice = await admin.tenderObservationVersion.create({ data: { identity: crypto.randomUUID(), fingerprint: 'f', sourceId: 's', externalReference: 'r', provenance: 'demo', payloadJson: '{}', fetchedAt: new Date() } });
+  const draft = await admin.bidDraft.create({ data: { companyId: own, observationId: notice.id, title: 'Dossier', createdBy: 'alice' } });
   const stored = await store([longPage(1), longPage(2)], { bidDraftId: draft.id });
   const ready = await analyseNextBatch(db, scope(stored.id), { useModel: false });
   const validate = () => withCompanyScope(db, own, tx => reviewRequirements(tx, { companyId: own, userId: 'bob', id: stored.id, revision: ready.revision, changes: [{ id: ready.requirements[0].id, review: 'validated' }] }));
   for (const stage of ['in_review', 'approved']) {
-    await db.bidDraft.update({ where: { id: draft.id }, data: { stage } });
+    await admin.bidDraft.update({ where: { id: draft.id }, data: { stage } });
     expect(await code(validate())).toBe('draft_locked');
     expect(await code(analyseNextBatch(db, scope(stored.id), { useModel: false }))).toBe('draft_locked');
     expect(await code(store([page(1, 'x')], { analysisId: stored.id }))).toBe('draft_locked');
     expect(await code(withCompanyScope(db, own, tx => deleteAnalysis(tx, { companyId: own, userId: 'alice', id: stored.id })))).toBe('draft_locked');
   }
-  const before = await db.bidDraft.update({ where: { id: draft.id }, data: { stage: 'drafting' } });
+  const before = await admin.bidDraft.update({ where: { id: draft.id }, data: { stage: 'drafting' } });
   expect(await code(validate())).toBe('accepted');
-  expect((await db.bidDraft.findUniqueOrThrow({ where: { id: draft.id } })).version).toBe(before.version + 1);
+  expect((await admin.bidDraft.findUniqueOrThrow({ where: { id: draft.id } })).version).toBe(before.version + 1);
 });
 
 test('another company sees, analyses and deletes nothing', async () => {
