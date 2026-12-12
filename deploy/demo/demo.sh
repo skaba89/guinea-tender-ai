@@ -52,6 +52,14 @@ case "$command" in
       nice -n 15 docker build --target "${target%%:*}" --label "org.opencontainers.image.revision=$sha" -t "tender360-demo-${target##*:}:$sha" -f "$repo/deploy/app/Dockerfile" "$repo"
     done
     echo "Built $sha" ;;
+  export) # export <file>: the images of the current commit, to install them on another machine
+    file=${1:-}; [ -n "$file" ] && [ ! -e "$file" ] || die 'usage: demo.sh export <new file.tar.gz>'
+    use_release "$(git -C "$repo" rev-parse HEAD)"
+    docker save "tender360-demo-web:$TENDER360_RELEASE" "tender360-demo-jobs:$TENDER360_RELEASE" | gzip > "$file.partial"
+    mv "$file.partial" "$file"; echo "Images of $TENDER360_RELEASE written to $file" ;;
+  import) # import <file>: spares this machine the build
+    [ -f "${1:-}" ] || die 'usage: demo.sh import <file.tar.gz>'
+    docker load --input "$1"; use_release "$(git -C "$repo" rev-parse HEAD)" ;;
   deploy) # deploy [sha]: backup, migrations as the owner, roles, then the new containers
     use_release "${1:-$(git -C "$repo" rev-parse HEAD)}"
     compose up -d --no-build --wait --wait-timeout 120 tender360-demo-db
@@ -81,7 +89,10 @@ case "$command" in
     if ! compose exec -T tender360-demo-db psql -q -U tender360_owner -d tender360 < "$here/reset.sql"; then start; die 'reset refused'; fi
     docker run --rm --network none --memory 128m -v tender360-demo_vault:/vault postgres:16 find /vault -mindepth 1 -delete
     task accounts; start ;;
-  status) current_release; echo "Release $TENDER360_RELEASE"; compose ps --format 'table {{.Service}}\t{{.Status}}' ;;
+  status) current_release; echo "Release $TENDER360_RELEASE"; compose ps --format 'table {{.Service}}\t{{.Status}}'
+    docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}' $(compose ps -q)
+    docker image ls --filter reference='tender360-demo-*' --format 'table {{.Repository}}\t{{.Tag}}\t{{.Size}}'
+    du -sh "$DEMO_HOME/backups"; df -h --output=avail "$DEMO_HOME" | sed 's/Avail/Free disk/' ;;
   logs) current_release; compose logs --tail 200 "$@" ;;
-  *) die 'usage: demo.sh configure|build|deploy|rollback|accounts|collect|backup|restore|reset|status|logs' ;;
+  *) die 'usage: demo.sh configure|build|export|import|deploy|rollback|accounts|collect|backup|restore|reset|status|logs' ;;
 esac

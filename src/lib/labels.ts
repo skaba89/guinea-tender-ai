@@ -11,3 +11,8 @@ export const taskLabels: Record<string, string> = { todo: 'À faire', in_progres
 /** Calendar day (YYYY-MM-DD) without any time zone shift. */
 export const formatDay = (day: string) => new Date(`${day}T00:00:00Z`).toLocaleDateString('fr-FR', { timeZone: 'UTC', dateStyle: 'medium' });
 export const formatInstant = (value: string) => `${new Date(value).toLocaleString('fr-FR', { timeZone: 'Africa/Conakry', dateStyle: 'medium', timeStyle: 'short' })} (Conakry)`;
+
+export const planLabels: Record<string, string> = { starter: 'Starter', business: 'Business', enterprise: 'Enterprise' };
+
+/** Amounts arrive as decimal strings and stay integers: GNF has no minor unit. */
+export const formatAmount = (amountMinor: string, currency: string) => `${BigInt(amountMinor).toLocaleString('fr-FR')} ${currency}`;
