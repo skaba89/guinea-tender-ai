@@ -2,10 +2,12 @@ import { countryName } from '../african-countries';
 import { amountInWords } from '../amount-in-words';
 import { buildBpuDqe } from '../bpu-dqe';
 import { formatAmount, rateToText } from '../financial-calculation';
+import { plural } from '../plural';
 import { vaultKinds, type VaultKind } from '../vault-kinds';
 import { renderWorkbook, type CellStyle } from '../xlsx-writer';
 import type { FactoryInput } from './input';
 import { readBody, type Block, type FactoryDocument } from './model';
+import { missingLetterFields, requirementTotals } from './remarks';
 
 const day = (value: string) => value.slice(0, 10).split('-').reverse().join('/');
 const longDay = (value: string) => new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(value));
@@ -44,10 +46,6 @@ export function memoirDocument(input: FactoryInput): FactoryDocument {
   };
 }
 
-export const missingLetterFields = (letter: FactoryInput['letter']) => [
-  ...(letter.signatoryName ? [] : ['nom du signataire']), ...(letter.signatoryRole ? [] : ['qualité du signataire']), ...(letter.place ? [] : ['lieu de signature']),
-];
-
 export function letterDocument(input: FactoryInput): FactoryDocument {
   const { letter, tender, company } = input, missing = missingLetterFields(letter), fill = (value: string, label: string) => value || `[${label} à compléter]`;
   const schedule = input.schedule && buildBpuDqe(input.schedule);
@@ -82,11 +80,14 @@ export function letterDocument(input: FactoryInput): FactoryDocument {
 
 const mandatoryLabels = { yes: 'Obligatoire', no: 'Facultative', unknown: 'Non précisé' };
 const complianceLabels = { met: 'Conforme', unmet: 'Non conforme', unknown: 'À déterminer' };
+/** What a person has read comes first. The rest has no decision yet, whatever was stored, and says so. */
+const complianceRows = ({ requirements }: FactoryInput) => [...requirements.filter(item => item.validated), ...requirements.filter(item => !item.validated)];
+const complianceLabel = (requirement: FactoryInput['requirements'][number]) => requirement.validated ? complianceLabels[requirement.compliance] : 'Non relue';
 const answer = ({ answeredIn, evidence }: FactoryInput['requirements'][number]) => [...(answeredIn.length ? [`Mémoire technique : ${answeredIn.join(', ')}`] : []), ...(evidence ? [`Justificatif : ${evidence}`] : [])].join('\n') || '–';
 const complianceDraft = (input: FactoryInput) => {
   const open = input.requirements.filter(requirement => !requirement.validated).length;
   // "Not stated" counts as mandatory until a person decides otherwise, as on the compliance page.
-  const undecided = input.requirements.filter(requirement => requirement.mandatory !== 'no' && requirement.compliance === 'unknown').length;
+  const undecided = input.requirements.filter(requirement => requirement.validated && requirement.mandatory !== 'no' && requirement.compliance === 'unknown').length;
   return draftNotice(input, [
     ...(open ? [open === 1 ? '1 exigence non relue' : `${open} exigences non relues`] : []),
     ...(undecided ? [undecided === 1 ? 'conformité à déterminer pour 1 exigence' : `conformité à déterminer pour ${undecided} exigences`] : []),
@@ -99,7 +100,7 @@ export function complianceDocument(input: FactoryInput): FactoryDocument {
     blocks: [{
       type: 'table',
       columns: [{ label: 'N°', width: 5, align: 'center' }, { label: 'Exigence', width: 21 }, { label: 'Extrait du dossier', width: 32 }, { label: 'Page', width: 6, align: 'center' }, { label: 'Caractère', width: 10, align: 'center' }, { label: 'Conformité', width: 11, align: 'center' }, { label: 'Réponse', width: 15 }],
-      rows: input.requirements.map((requirement, index) => [String(index + 1), requirement.title + (requirement.validated ? '' : '\n(non relue)'), requirement.quote, String(requirement.page), mandatoryLabels[requirement.mandatory], complianceLabels[requirement.compliance], answer(requirement)]),
+      rows: complianceRows(input).map((requirement, index) => [String(index + 1), requirement.title, requirement.quote, String(requirement.page), mandatoryLabels[requirement.mandatory], complianceLabel(requirement), answer(requirement)]),
     }],
   };
 }
@@ -114,8 +115,8 @@ export function complianceWorkbook(input: FactoryInput): Buffer {
   ];
   const rows = [
     ...top, { cells: [] }, { cells: ['N°', 'Exigence', 'Extrait du dossier', 'Page', 'Caractère', 'Conformité', 'Réponse'].map(text => ({ text, style: header })), height: 24 },
-    ...input.requirements.map((requirement, index) => ({
-      cells: [{ number: String(index + 1), style: center }, { text: requirement.title + (requirement.validated ? '' : ' (non relue)'), style: border }, { text: requirement.quote, style: border }, { number: String(requirement.page), style: center }, { text: mandatoryLabels[requirement.mandatory], style: center }, { text: complianceLabels[requirement.compliance], style: center }, { text: answer(requirement), style: border }],
+    ...complianceRows(input).map((requirement, index) => ({
+      cells: [{ number: String(index + 1), style: center }, { text: requirement.title, style: border }, { text: requirement.quote, style: border }, { number: String(requirement.page), style: center }, { text: mandatoryLabels[requirement.mandatory], style: center }, { text: complianceLabel(requirement), style: center }, { text: answer(requirement), style: border }],
       height: Math.min(400, Math.max(20, Math.ceil(requirement.quote.length / 58) * 14 + 6, Math.ceil(requirement.title.length / 32) * 14 + 6, answer(requirement).split('\n').reduce((lines, line) => lines + Math.ceil(line.length / 46), 0) * 14 + 6)),
     })),
   ];
@@ -157,7 +158,7 @@ export function offerDocument(input: FactoryInput): FactoryDocument {
 
 /** Everything a person should look at before sending, whatever the status of the bid. */
 export function pointsToCheck(input: FactoryInput): string[] {
-  const unanswered = input.requirements.filter(requirement => requirement.mandatory !== 'no' && !requirement.answeredIn.length).length;
+  const { total, validated, unanswered } = requirementTotals(input.requirements);
   return [
     ...(input.bid.approvedVersion === null ? ['La candidature n’est pas approuvée : tous les documents portent la mention « brouillon ».'] : []),
     ...(input.tender.demo ? ['L’avis est une donnée de démonstration, pas une publication officielle.'] : []),
@@ -166,9 +167,9 @@ export function pointsToCheck(input: FactoryInput): string[] {
     ...input.sections.filter(section => !section.validated).map(section => `Mémoire : section « ${section.title} » non validée.`),
     ...input.sections.flatMap(section => section.unverified.map(claim => `Mémoire, « ${section.title} », affirmation sans source : ${claim}`)),
     ...(input.requirements.length ? [] : ['Aucune exigence extraite du dossier n’est rattachée à la candidature.']),
-    ...(input.requirements.some(requirement => !requirement.validated) ? ['Des exigences n’ont pas été relues.'] : []),
-    ...input.requirements.filter(requirement => requirement.mandatory !== 'no' && requirement.compliance !== 'met').map(requirement => `Exigence « ${requirement.title} » (page ${requirement.page}) : ${requirement.compliance === 'unmet' ? 'non conforme' : 'conformité à déterminer'}.`),
-    ...(unanswered ? [`${unanswered} exigence(s) non facultative(s) ne sont citées par aucune section du mémoire.`] : []),
+    ...(total > validated ? [`${plural(total - validated, 'exigence relevée n’a pas été relue', 'exigences relevées n’ont pas été relues')}.`] : []),
+    ...input.requirements.filter(requirement => requirement.validated && requirement.mandatory !== 'no' && (requirement.compliance !== 'met' || !requirement.evidence)).map(requirement => `Exigence « ${requirement.title} » (page ${requirement.page}) : ${requirement.compliance === 'unmet' ? 'non conforme' : requirement.compliance === 'unknown' ? 'conformité à déterminer' : 'déclarée conforme, sans justificatif'}.`),
+    ...(unanswered ? [`${plural(unanswered, 'exigence validée n’est citée', 'exigences validées ne sont citées')} par aucune section du mémoire.`] : []),
     ...(!input.schedule ? ['Aucune offre financière n’est jointe.'] : input.schedule.validated ? [] : ['L’offre financière est encore en brouillon.']),
     ...missingLetterFields(input.letter).map(field => `Lettre de soumission : ${field} à compléter.`),
     ...(input.pieces.length ? [] : ['Aucune pièce administrative n’est jointe.']),
@@ -181,7 +182,7 @@ export function controlDocument(input: FactoryInput, files: readonly { path: str
   return {
     kicker: 'Fiche de contrôle interne', title: input.tender.title, company: input.company.legalName, reference: reference(input), draft: null,
     blocks: [
-      { type: 'notice', text: 'Document interne à l’entreprise. À retirer du dossier avant toute remise, ainsi que manifest.json, qui nomme les sections absentes ou non validées.' },
+      { type: 'notice', text: 'Document interne à l’entreprise. Avant toute remise, supprimez le dossier 99_Interne_a_retirer, qui contient cette fiche et manifest.json : ils nomment les points faibles de la candidature.' },
       paragraph(input.bid.approvedVersion === null ? 'Candidature non approuvée au moment de la production.' : `Candidature approuvée en version ${input.bid.approvedVersion}${input.bid.approvedAt ? `, le ${longDay(input.bid.approvedAt)}` : ''}.`),
       paragraph('Aucun envoi n’est effectué par Tender360 : la remise du dossier reste à la charge de l’entreprise.'),
       heading('Points à vérifier'), points.length ? { type: 'list', ordered: false, items: points } : paragraph('Aucun point relevé automatiquement. La relecture humaine reste nécessaire.'),

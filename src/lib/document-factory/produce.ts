@@ -31,6 +31,9 @@ async function single(kind: Exclude<DocumentKind, 'dossier_zip'>, input: Factory
   return { bytes: format === 'docx' ? renderDocx(document) : await tools.renderPdf(renderHtml(document)), draft: document.draft !== null };
 }
 
+/** Everything that must not reach the buyer is in one folder: deleting it is enough. */
+export const INTERNAL_FOLDER = '99_Interne_a_retirer';
+
 type Entry = { path: string; bytes: Buffer; status: 'brouillon' | 'validé' | 'pièce déposée' | 'usage interne' };
 
 async function dossier(input: FactoryInput, tools: Tools) {
@@ -59,10 +62,10 @@ async function dossier(input: FactoryInput, tools: Tools) {
   }
   const draft = input.bid.approvedVersion === null || input.leftOutSections.length > 0 || entries.some(entry => entry.status === 'brouillon');
   const control = await tools.renderPdf(renderHtml(controlDocument(input, entries)));
-  entries.push({ path: '99_Interne_a_retirer/Fiche_de_controle.pdf', bytes: control, status: 'usage interne' });
+  entries.push({ path: `${INTERNAL_FOLDER}/Fiche_de_controle.pdf`, bytes: control, status: 'usage interne' });
 
   const manifest = {
-    format: 'tender360-dossier/1', status: draft ? 'brouillon' : 'approuvé', producedAt: input.requestedAt,
+    format: 'tender360-dossier/2', status: draft ? 'brouillon' : 'approuvé', producedAt: input.requestedAt,
     company: input.company.legalName, tender: { reference: input.tender.reference, title: input.tender.title, issuer: input.tender.issuer },
     bid: { id: input.bid.id, stage: input.bid.stage, version: input.bid.version, approvedVersion: input.bid.approvedVersion, approvedAt: input.bid.approvedAt },
     memoir: {
@@ -74,10 +77,12 @@ async function dossier(input: FactoryInput, tools: Tools) {
     submission: 'Aucune remise n’est effectuée par Tender360.',
     files: entries.map(({ path, bytes, status }) => ({ path, sha256: digest(bytes), bytes: bytes.length, status })),
   };
-  const files = [...entries, { path: 'manifest.json', bytes: Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`) }];
-  // Checked with "sha256sum -c SHA256SUMS" from the extracted folder.
-  const sums = files.map(file => `${digest(file.bytes)}  ${file.path}\n`).join('');
-  return { bytes: buildZip([...files, { path: 'SHA256SUMS', bytes: Buffer.from(sums) }]), draft };
+  const files = [...entries, { path: `${INTERNAL_FOLDER}/manifest.json`, bytes: Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`) }];
+  // One list in each place, with paths relative to it. "sha256sum -c SHA256SUMS" therefore still
+  // succeeds once the internal folder is deleted, and the list given to the buyer does not name it.
+  const isInternal = (path: string) => path.startsWith(`${INTERNAL_FOLDER}/`);
+  const sums = (internal: boolean) => Buffer.from(files.filter(file => isInternal(file.path) === internal).map(file => `${digest(file.bytes)}  ${internal ? file.path.slice(INTERNAL_FOLDER.length + 1) : file.path}\n`).join(''));
+  return { bytes: buildZip([...files, { path: `${INTERNAL_FOLDER}/SHA256SUMS`, bytes: sums(true) }, { path: 'SHA256SUMS', bytes: sums(false) }]), draft };
 }
 
 export async function produce(kind: DocumentKind, input: FactoryInput, tools: Tools) {

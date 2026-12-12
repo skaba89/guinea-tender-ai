@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label';
 import { ErrorState, Panel } from '@/components/workspace-ui';
 import { api, errorMessage } from '@/lib/api-client';
 import { documentKinds, type DocumentKind } from '@/lib/document-factory/kinds';
-import { remarks } from '@/lib/document-factory/remarks';
+import { correctionPath, remarks } from '@/lib/document-factory/remarks';
 import { vaultKinds } from '@/lib/vault-kinds';
 
 const groups: { title: string; kinds: DocumentKind[] }[] = [
@@ -24,15 +24,24 @@ const formats = { docx: 'Word', pdf: 'PDF', xlsx: 'Excel', zip: 'ZIP' } as const
 const validityNotes: Record<string, string> = { expired: 'expirée', expiring: 'expire bientôt', not_yet_valid: 'pas encore valable', expiry_unknown: 'expiration non renseignée' };
 const formatDay = (value: string) => value.split('-').reverse().join('/');
 
+type Choices = { offerId: string; pieceIds: string[]; letter: { signatoryName: string; signatoryRole: string; place: string; validityDays: string } };
+/** What was typed for each bid, kept while the workspace stays open. Only a browser event writes here. */
+const saved = new Map<string, Choices>();
+
 export function PreparationForm({ companyId, preparation, onRequested }: { companyId: string; preparation: Preparation; onRequested: () => Promise<void> }) {
   const { bid, offers, pieces, sections, requirements } = preparation;
-  const [offerId, setOfferId] = useState(offers[0]?.id ?? '');
-  const [pieceIds, setPieceIds] = useState<string[]>(() => pieces.filter(piece => piece.hasFile && piece.validity !== 'expired').map(piece => piece.id));
-  const [letter, setLetter] = useState({ signatoryName: '', signatoryRole: '', place: '', validityDays: '' });
+  const key = `${companyId}/${bid.id}`;
+  const [choices, setChoices] = useState<Choices>(() => saved.get(key) ?? {
+    offerId: offers[0]?.id ?? '', pieceIds: pieces.filter(piece => piece.hasFile && piece.validity !== 'expired').map(piece => piece.id),
+    letter: { signatoryName: '', signatoryRole: '', place: '', validityDays: '' },
+  });
+  const change = (part: Partial<Choices>) => { const next = { ...choices, ...part }; saved.set(key, next); setChoices(next); };
+  // An offer or a piece kept from earlier may have been removed since.
+  const { letter } = choices, offerId = offers.some(offer => offer.id === choices.offerId) ? choices.offerId : '', pieceIds = choices.pieceIds.filter(id => pieces.some(piece => piece.id === id && piece.hasFile));
   const [busy, setBusy] = useState<DocumentKind | ''>('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const points = remarks(preparation, offers.find(offer => offer.id === offerId)?.status);
+  const offerStatus = offers.find(offer => offer.id === offerId)?.status, points = remarks(preparation, offerStatus, letter), path = correctionPath(preparation, offerStatus);
   const claims = sections.filter(section => section.unverified.length);
   const unavailable = (kind: DocumentKind) => kind.startsWith('memoir') ? sections.length === 0 : kind.startsWith('compliance') ? requirements.total === 0 : kind === 'offer_pdf' && !offerId;
 
@@ -49,7 +58,7 @@ export function PreparationForm({ companyId, preparation, onRequested }: { compa
   const field = (name: keyof typeof letter, label: string, extra: React.ComponentProps<typeof Input> = {}) => (
     <div className="space-y-2">
       <Label htmlFor={`letter-${name}`}>{label}</Label>
-      <Input id={`letter-${name}`} maxLength={150} value={letter[name]} onChange={event => setLetter(value => ({ ...value, [name]: event.target.value }))} {...extra} />
+      <Input id={`letter-${name}`} maxLength={150} value={letter[name]} onChange={event => change({ letter: { ...letter, [name]: event.target.value } })} {...extra} />
     </div>
   );
 
@@ -59,7 +68,7 @@ export function PreparationForm({ companyId, preparation, onRequested }: { compa
         <div className="space-y-6">
           <div className="space-y-2">
             <Label htmlFor="document-offer">Offre financière</Label>
-            <NativeSelect id="document-offer" value={offerId} onChange={event => setOfferId(event.target.value)}>
+            <NativeSelect id="document-offer" value={offerId} onChange={event => change({ offerId: event.target.value })}>
               <option value="">Aucune</option>
               {offers.map(offer => <option key={offer.id} value={offer.id}>{offer.title} — version {offer.currentVersion}{offer.status === 'validated' ? '' : ' (brouillon)'}</option>)}
             </NativeSelect>
@@ -71,7 +80,7 @@ export function PreparationForm({ companyId, preparation, onRequested }: { compa
             <div className="max-h-72 space-y-2 overflow-y-auto">
               {pieces.map(piece => (
                 <label key={piece.id} className="flex items-start gap-3 rounded-md border p-3 text-sm">
-                  <input type="checkbox" className="mt-0.5 size-4" disabled={!piece.hasFile} checked={pieceIds.includes(piece.id)} onChange={event => setPieceIds(list => event.target.checked ? [...list, piece.id] : list.filter(id => id !== piece.id))} />
+                  <input type="checkbox" className="mt-0.5 size-4" disabled={!piece.hasFile} checked={pieceIds.includes(piece.id)} onChange={event => change({ pieceIds: event.target.checked ? [...pieceIds, piece.id] : pieceIds.filter(id => id !== piece.id) })} />
                   <span className="min-w-0"><span className="block font-medium break-words">{piece.label}</span><span className="text-muted-foreground">{vaultKinds[piece.kind] ?? piece.kind}{piece.expiresOn && ` · expire le ${formatDay(piece.expiresOn)}`}</span>
                     {validityNotes[piece.validity] && <span className={piece.validity === 'expired' ? 'text-destructive' : 'text-amber-700'}> · {validityNotes[piece.validity]}</span>}
                     {!piece.hasFile && <span className="text-destructive"> · aucun fichier dans le coffre</span>}</span>
@@ -96,6 +105,7 @@ export function PreparationForm({ companyId, preparation, onRequested }: { compa
           {points.length === 0
             ? <p className="flex items-start gap-2 text-sm"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700" aria-hidden="true" />Aucun point relevé automatiquement. La relecture humaine reste nécessaire.</p>
             : <ul className="space-y-2 text-sm">{points.map(point => <li key={point} className="flex items-start gap-2"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden="true" /><span>{point}</span></li>)}</ul>}
+          {path && <div className="mt-4 space-y-2 border-t pt-4 text-sm"><p>{path}</p><Button asChild size="sm" variant="outline"><Link href={`/workspace/bids/${encodeURIComponent(bid.id)}`}>Ouvrir la candidature</Link></Button></div>}
         </Panel>
         {claims.length > 0 && (
           <Panel title="Affirmations sans source" description="Aucune référence approuvée ne les confirme. Vérifiez-les avant de produire le mémoire.">
@@ -114,6 +124,7 @@ export function PreparationForm({ companyId, preparation, onRequested }: { compa
             {error && <ErrorState message={error} />}
             <p role="status" className="text-sm text-muted-foreground empty:hidden">{notice}</p>
             <Button className="h-auto w-full py-3 whitespace-normal" disabled={busy !== ''} onClick={() => request('dossier_zip')}>{busy === 'dossier_zip' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <FileArchive aria-hidden="true" />}Dossier complet (ZIP)</Button>
+            <p className="text-sm">Avant la remise, supprimez du ZIP le dossier <span className="font-mono text-xs">99_Interne_a_retirer</span> : il contient la fiche de contrôle et <span className="font-mono text-xs">manifest.json</span>, qui nomment les points faibles de la candidature.</p>
             <ul className="divide-y">
               {groups.map(group => (
                 <li key={group.title} className="flex flex-wrap items-center justify-between gap-2 py-3">
