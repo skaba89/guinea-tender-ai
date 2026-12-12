@@ -68,8 +68,16 @@ export async function readDaoPdf(request: Request) {
 
   const companyId = body.get('companyId');
   const file = body.get('file');
+  const keys = [...body.keys()];
+  const optionalId = (name: string) => {
+    const value = body.get(name);
+    if (value === null) return null;
+    if (typeof value !== 'string' || !value.trim() || value.length > 200) throw new RequestBodyError(400, 'Invalid DAO upload');
+    return value.trim();
+  };
   if (typeof companyId !== 'string' || !companyId.trim() || companyId.length > 200 ||
-      typeof file === 'string' || file === null || [...body.keys()].length !== 2) {
+      typeof file === 'string' || file === null || new Set(keys).size !== keys.length ||
+      keys.some(key => !['companyId', 'file', 'bidDraftId', 'analysisId', 'manual'].includes(key))) {
     throw new RequestBodyError(400, 'Invalid DAO upload');
   }
   if (file.size > MAX_DAO_PDF_BYTES) throw new RequestBodyError(413, 'PDF too large');
@@ -77,7 +85,7 @@ export async function readDaoPdf(request: Request) {
   if (!PDF_MAGIC.every((byte, position) => magic[position] === byte)) {
     throw new RequestBodyError(415, 'Expected a PDF document');
   }
-  return { companyId: companyId.trim(), file };
+  return { companyId: companyId.trim(), file, bidDraftId: optionalId('bidDraftId'), analysisId: optionalId('analysisId'), manual: body.get('manual') === 'true' };
 }
 
 export function daoGatewayOcrEnabled() {

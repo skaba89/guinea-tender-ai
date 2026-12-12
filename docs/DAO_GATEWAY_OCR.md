@@ -1,29 +1,44 @@
-# Pilote de lecture des DAO par DSIG AI Gateway
+# Analyse des DAO par DSIG AI Gateway
 
-`POST /api/dao/ocr` reçoit un formulaire multipart contenant `companyId` et
-`file`. Le PDF est limité à 5 Mio. La route exige une session vérifiée,
-l’origine configurée et le droit `bid:write` sur la société. La lecture
-utilise le quota `monthlyAiRuns`. La réponse indique les pages lisibles,
-les pages à revoir et les avertissements de la Gateway. Chaque page garde
-la méthode d’extraction et, si elle existe, la confiance OCR de 0 à 100.
-Une page vide, une page signalée par la Gateway ou un OCR sans confiance
-ou sous 75 est placé dans `unresolvedPages` avec son motif et son texte
-partiel. Le seuil de 75 est un seuil de tri en recette. Toute lecture demande
-une validation humaine, y compris lorsque toutes les pages sont lisibles.
+Page `/workspace/compliance`. Aucune API d'IA commerciale : la lecture et les modèles sont ceux de la [DSIG AI Gateway](https://github.com/skaba89/dsig-ai-gateway), qui ne sert que des modèles Ollama locaux.
 
-Pour une recette isolée, configurer `APP_ORIGIN` avec l’origine exacte de
-l’application, `DAO_GATEWAY_OCR_URL` avec l’origine privée de la Gateway et
-`DAO_GATEWAY_OCR_KEY` avec une clé serveur dédiée au scope `documents:write`.
-`ENABLE_DAO_GATEWAY_OCR=true` active le pilote. Sans cette variable, la route
-est désactivée. Les clients ne reçoivent jamais la clé et ne choisissent pas
-la destination. Le serveur ne persiste pas le PDF ni le texte de la réponse.
+## Parcours
+
+1. **Dépôt** (`POST /api/dao/analyses`, multipart) : PDF de 5 Mio et 50 pages au plus. Un dossier long s'envoie en plusieurs parties, jusqu'à 300 pages. Le PDF n'est pas conservé : seuls son SHA-256 et le texte de ses pages le sont, dans `DaoAnalysis`.
+2. **Lecture** par `/v1/documents/extract` : texte natif ou OCR. Une page vide, signalée par la Gateway, ou lue par OCR sans confiance ou sous 75 %, est listée « à comparer avec l'original ».
+3. **Recherche des exigences** (`POST /api/dao/analyses/step`), lot par lot. Les pages sont découpées en passages numérotés. Le modèle ne renvoie que des numéros (`4:A:O`) : il ne peut donc pas inventer une citation. Des règles par mots-clés complètent sa sélection. Avant l'enregistrement, chaque citation est encore comparée mot pour mot à sa page.
+4. **Décision humaine** (`POST /api/dao/analyses/review`) : valider, écarter, préciser, ajouter une exigence, puis remplir la matrice de conformité avec un justificatif du coffre ou de la bibliothèque approuvée.
+
+Chaque lot est enregistré séparément : une interruption ou une panne reprend au même lot. Un bail de 5 minutes empêche deux analyses simultanées du même dossier.
+
+Sans Gateway, le dossier s'enregistre sans lecture et les exigences se saisissent à la main ; elles portent la mention « citation non comparée ». Sans modèle mais avec la lecture, le repérage par mots-clés suffit.
+
+Les exigences rattachées à une candidature sont figées dès qu'elle quitte la rédaction.
+
+## Configuration
+
+| Variable | Rôle |
+|---|---|
+| `ENABLE_DAO_GATEWAY_OCR` | `true` active la lecture |
+| `DAO_GATEWAY_OCR_URL`, `DAO_GATEWAY_OCR_KEY` | origine de la Gateway, clé de portée `documents:write` |
+| `ENABLE_DAO_AI` | `true` active l'assistant |
+| `DSIG_CHAT_URL`, `DSIG_CHAT_KEY` | origine de la Gateway, clé de portée `chat` |
+
+Les clés restent côté serveur et le navigateur ne choisit jamais la destination.
+
+## Limites de la Gateway prises en compte
+
+Invite de 6 000 caractères, réponse de 256 jetons, une inférence à la fois, 5 secondes entre deux appels d'une même clé, 180 secondes par inférence. Un refus court (`Retry-After` ≤ 10 s) est attendu deux fois au plus ; au-delà, l'analyse s'arrête et peut être reprise.
+
+## Quota
+
+`monthlyAiRuns` : une unité par fichier lu, puis une unité tous les dix lots soumis au modèle, réservée avant l'appel. Les mots-clés ne consomment rien.
+
+## Mesures conservées
+
+Par dossier, dans `metricsJson` : durée de lecture par fichier, nombre d'appels, durée totale et maximale, jetons, réponses inexploitables, échecs de la Gateway, lots traités sans modèle.
 
 ```bash
-bun test src/lib/dao-gateway-ocr.test.ts src/lib/dao-pdf-intake.test.ts
+bun test src/lib/dao-analysis.test.ts src/lib/dao-passages.test.ts src/lib/dsig-gateway.test.ts src/lib/dao-gateway-ocr.test.ts
 bun scripts/smoke-dao-gateway.ts /chemin/dao-synthetique.pdf
 ```
-
-Pour le test réseau, le PDF doit contenir deux pages image avec
-« Attestation fiscale » en page 1 et « 20/12/2026 » en page 2. Le test appelle
-le même adaptateur que la route. La session, le quota, la revue du dossier et
-les usages RAG nécessitent une recette séparée de la route applicative.
