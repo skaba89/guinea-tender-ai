@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { PrismaClient } from '@prisma/client';
 import { recordAudit } from './audit-log';
+import { memoirSections } from './bid-sections';
 import type { CompanyPermission } from './company-permissions';
 import { HttpError } from './tenant-route';
 import { withTenant, type TenantTx } from './tenant-scope';
@@ -19,14 +20,31 @@ const transitions: Record<ReviewAction, Transition> = {
 export const openTaskStatuses = ['todo', 'in_progress'];
 
 /**
- * Fingerprint of everything a reviewer reads: the draft version, the current
- * memoir sections and the current financial offers. It changes as soon as one of
- * them is edited, whichever screen made the edit.
+ * What a reviewer reads, seen twice from the same rows: a fingerprint, which changes as
+ * soon as the draft, a memoir section or a financial offer does, and the points left
+ * open. The points shown to a person are therefore those of the revision they decide on.
  */
-export async function contentRevision(tx: TenantTx, companyId: string, draft: { id: string; version: number }) {
-  const sections = await tx.bidSection.findMany({ where: { companyId, bidDraftId: draft.id }, orderBy: { sectionKey: 'asc' }, select: { sectionKey: true, version: true } });
-  const offers = await tx.financialOffer.findMany({ where: { companyId, bidDraftId: draft.id }, orderBy: { id: 'asc' }, select: { id: true, currentVersion: true } });
-  return createHash('sha256').update(JSON.stringify([draft.version, sections, offers])).digest('hex');
+export async function readReviewState(tx: TenantTx, companyId: string, draft: { id: string; version: number }) {
+  const sections = await tx.bidSection.findMany({ where: { companyId, bidDraftId: draft.id }, orderBy: { sectionKey: 'asc' }, select: { sectionKey: true, title: true, body: true, status: true, version: true } });
+  const offers = await tx.financialOffer.findMany({ where: { companyId, bidDraftId: draft.id }, orderBy: { id: 'asc' }, select: { id: true, title: true, status: true, currentVersion: true } });
+  const revision = createHash('sha256').update(JSON.stringify([
+    draft.version, sections.map(({ sectionKey, version, status }) => [sectionKey, version, status]), offers.map(({ id, currentVersion, status }) => [id, currentVersion, status]),
+  ])).digest('hex');
+
+  const written = sections.filter(section => section.body.trim());
+  const isWritten = (key: string) => written.some(section => section.sectionKey === key);
+  const usual = new Set<string>(memoirSections.map(section => section.key));
+  return {
+    revision,
+    points: {
+      unvalidatedSections: written.filter(section => section.status !== 'validated').map(section => section.title || section.sectionKey),
+      emptySections: [
+        ...memoirSections.filter(section => !isWritten(section.key)).map(section => section.title),
+        ...sections.filter(section => !usual.has(section.sectionKey) && !isWritten(section.sectionKey)).map(section => section.title || section.sectionKey),
+      ],
+      draftOffers: offers.filter(offer => offer.status !== 'validated').map(offer => offer.title),
+    },
+  };
 }
 
 export async function lastReviewRequester(tx: TenantTx, companyId: string, draftId: string) {
@@ -68,18 +86,24 @@ export function reviewBid(db: PrismaClient, userId: string, input: ReviewInput) 
         throw new HttpError(403, 'La personne qui a demandé la revue ne peut pas approuver la candidature.');
       }
     }
+    const reviewed = () => readReviewState(tx, input.companyId, { id: draft.id, version: input.expectedVersion });
+    // A review request may come without a revision; when it has one, it must still hold.
+    if (input.action === 'request_review' && input.expectedRevision && (await reviewed()).revision !== input.expectedRevision) throw stale;
+    let approved = {};
     if (input.action === 'approve') {
-      const reviewed = await contentRevision(tx, input.companyId, { id: draft.id, version: input.expectedVersion });
-      if (input.expectedRevision !== reviewed) throw stale;
+      const { revision, points } = await reviewed();
+      if (input.expectedRevision !== revision) throw stale;
       const openTasks = await tx.bidTask.count({ where: { companyId: input.companyId, bidDraftId: draft.id, status: { in: openTaskStatuses } } });
       if (openTasks > 0) throw new HttpError(409, `Approbation impossible : ${openTasks} tâche(s) encore ouverte(s). Terminez-les ou annulez-les.`);
+      // Open points do not block the decision. Their number is kept with it.
+      approved = { contentRevision: revision, unvalidatedSections: points.unvalidatedSections.length, emptySections: points.emptySections.length, draftOffers: points.draftOffers.length };
     }
 
     const comment = input.comment?.trim();
     if (comment) await tx.bidComment.create({ data: { companyId: input.companyId, bidDraftId: draft.id, authorId: userId, body: comment } });
     await recordAudit(tx, {
       companyId: input.companyId, actorId: userId, entityType: 'bid', entityId: draft.id, action: rule.audit,
-      details: { from: rule.from, to: rule.to, reviewedVersion: input.expectedVersion, ...(input.action === 'approve' ? { contentRevision: input.expectedRevision ?? null } : {}) },
+      details: { from: rule.from, to: rule.to, reviewedVersion: input.expectedVersion, ...approved },
     });
     return { stage: draft.stage, version: draft.version, submissionAuthorized: false as const };
   });

@@ -9,7 +9,7 @@ import { DraftPanel, stageLabels } from '@/components/draft-panel';
 import { OpportunityPanel, useOpportunities } from '@/components/opportunity-panel';
 import { ErrorState, LoadingState, PageHeader, Panel, WorkspacePage } from '@/components/workspace-ui';
 import type { CompanyCockpit } from '@/lib/company-cockpit';
-import { fetchJson } from '@/lib/fetch-json';
+import { api } from '@/lib/api-client';
 import { workspaceHref, workspacePageExists } from '@/lib/workspace-navigation';
 
 const date = (value: string) => new Date(value).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', timeZone: 'Africa/Conakry' });
@@ -54,7 +54,7 @@ export function WorkspaceCockpit() {
   const opportunities = useOpportunities(companyId).data;
   const { data: cockpit, isPending, isError, refetch } = useQuery({
     queryKey: ['cockpit', companyId], enabled: !!companyId,
-    queryFn: () => fetchJson<CompanyCockpit>(`/api/companies/cockpit?companyId=${encodeURIComponent(companyId)}`),
+    queryFn: () => api<CompanyCockpit>(`/api/companies/cockpit?companyId=${encodeURIComponent(companyId)}`),
   });
   const stages = cockpit?.stages;
   const inProgress = stages && Object.entries(stages).reduce((sum, [stage, count]) => stage === 'archived' || stage === 'approved' ? sum : sum + count, 0);

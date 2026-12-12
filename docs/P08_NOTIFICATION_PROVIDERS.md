@@ -5,7 +5,7 @@
 ## Fonctionnement
 
 - Chaque personne choisit ses rappels par canal et par sujet, pour elle seule. Le choix vaut consentement, il est daté et audité. Les e-mails vont à l'adresse du compte, sans autre saisie possible.
-- `bun scripts/notification-worker.ts` fait un passage : il crée les rappels dus, puis les envoie. À lancer par un minuteur, toutes les cinq minutes par exemple. Aucun minuteur n'est livré ici. Deux passages simultanés sont sans danger.
+- `bun scripts/notification-worker.ts` fait un passage : il crée les rappels dus, puis les envoie. `scripts/worker.ts` le lance toutes les cinq minutes dès qu'un canal est activé. Deux passages simultanés sont sans danger.
 - Juste avant l'envoi, le worker revérifie le consentement, l'appartenance à l'entreprise, le rôle et l'utilité du message.
 - Erreur passagère : nouvel essai après 30, 60, 120 puis 240 secondes, ou le délai demandé par le fournisseur. Cinq tentatives au plus. Un refus définitif n'est pas réessayé.
 - La livraison est « au moins une fois » : si le processus s'arrête entre la réponse du fournisseur et l'enregistrement, le message repart après deux minutes. Les e-mails gardent alors le même `Message-ID`.

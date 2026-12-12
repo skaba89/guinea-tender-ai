@@ -27,7 +27,7 @@ function check(path: string) {
   });
 }
 
-test.describe('public pages', () => { for (const path of ['/', '/login']) check(path); });
+test.describe('public pages', () => { for (const path of ['/', '/login', '/offline']) check(path); });
 test.describe('workspace', () => {
   test.use({ storageState: session('owner') });
   for (const path of workspacePaths) check(path);

@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { EmptyState, ErrorState, LoadingState, Panel } from '@/components/workspace-ui';
-import { ApiError, fetchJson } from '@/lib/fetch-json';
+import { ApiError, api } from '@/lib/api-client';
 import { stageLabels } from '@/lib/labels';
 import { workspaceHref, workspacePageExists } from '@/lib/workspace-navigation';
 
@@ -23,27 +23,18 @@ export function DraftPanel() {
   const [editing, setEditing] = useState('');
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: ['drafts', companyId], enabled: !!companyId,
-    queryFn: () => fetchJson<Draft[]>(`/api/bids/drafts?companyId=${encodeURIComponent(companyId)}`),
+    queryFn: () => api<Draft[]>(`/api/bids/drafts?companyId=${encodeURIComponent(companyId)}`),
   });
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['drafts', companyId] });
     void queryClient.invalidateQueries({ queryKey: ['cockpit', companyId] });
   };
-  const review = useMutation({
-    mutationFn: ({ draft }: { draft: Draft }) => fetchJson('/api/bids/review', { method: 'POST', body: { companyId, draftId: draft.id, action: 'request_review', expectedVersion: draft.version } }),
-    onSuccess: refresh,
-    onError: error => {
-      const status = error instanceof ApiError ? error.status : 0;
-      toast.error(status === 403 ? 'Votre rôle ne permet pas cette action.' : status === 409 ? 'Action refusée : la candidature a changé entre-temps.' : 'Action non enregistrée. Réessayez.');
-      refresh();
-    },
-  });
   const rename = useMutation({
-    mutationFn: ({ draft, title }: { draft: Draft; title: string }) => fetchJson('/api/bids/sync-title', { method: 'POST', body: { companyId, draftId: draft.id, title, baseUpdatedAt: draft.updatedAt } }),
+    mutationFn: ({ draft, title }: { draft: Draft; title: string }) => api('/api/bids/sync-title', { method: 'POST', body: { companyId, draftId: draft.id, title, baseUpdatedAt: draft.updatedAt } }),
     onSuccess: () => { setEditing(''); refresh(); },
     onError: error => toast.error(error instanceof ApiError && error.status === 409 ? 'Quelqu’un a modifié cette candidature. Rechargez la liste avant de recommencer.' : 'Titre non enregistré. Réessayez.'),
   });
-  const busy = review.isPending || rename.isPending;
+  const busy = rename.isPending;
 
   return (
     <Panel title="Candidatures" description="L’approbation est interne : rien n’est déposé auprès de l’acheteur."
@@ -69,7 +60,7 @@ export function DraftPanel() {
                 <Badge variant={draft.stage === 'approved' ? 'default' : 'outline'}>{stageLabels[draft.stage] ?? draft.stage}</Badge>
                 {draft.stage === 'drafting' && can('bid:write') && editing !== draft.id && <>
                   <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(draft.id)}><Pencil aria-hidden="true" />Renommer</Button>
-                  <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => review.mutate({ draft })}>Demander la revue</Button>
+                  <Button asChild size="sm" variant="outline"><Link href={`${workspaceHref('bids')}/${encodeURIComponent(draft.id)}`}>Préparer la revue</Link></Button>
                 </>}
                 {draft.stage === 'in_review' && can('bid:approve') && <Button asChild size="sm" variant="outline"><Link href={`${workspaceHref('bids')}/${encodeURIComponent(draft.id)}`}>Examiner la candidature</Link></Button>}
               </div>

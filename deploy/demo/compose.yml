@@ -61,6 +61,8 @@ services:
       ENABLE_DAO_GATEWAY_OCR: "false"
       ENABLE_TENDER_CLASSIFIER: "false"
       ENABLE_DSIG_WRITING_PREVIEW: "false"
+      NOTIFICATION_EMAIL_ENABLED: "false"
+      NOTIFICATION_WHATSAPP_ENABLED: "false"
     volumes: ["vault:/data/vault"]
     networks:
       data:
@@ -82,6 +84,9 @@ services:
       DATABASE_URL: postgresql://tender360_jobs:${DEMO_WORKER_PASSWORD:?}@tender360-demo-db:5432/tender360?connection_limit=5
       # No route to the internet from here: see the collect task.
       ENABLE_PUBLISHER_COLLECTION: "false"
+      # No message is ever sent by the demonstration.
+      NOTIFICATION_EMAIL_ENABLED: "false"
+      NOTIFICATION_WHATSAPP_ENABLED: "false"
     networks: [data]
     mem_limit: 192m
     memswap_limit: 192m
