@@ -11,6 +11,23 @@ const notice = '[Fictif] Déploiement d’un réseau de fibre optique', piece = 
 const obligation = 'Le candidat doit fournir une copie de son registre du commerce.';
 const shot = (page: Page, name: string) => page.screenshot({ path: `test-results/screenshots/parcours-${name}.png`, fullPage: true });
 
+/**
+ * Clicks a button of the review. When points are still open, the page may ask first: here only
+ * the sections left empty on purpose may be named, and the decision must be reached in both cases.
+ */
+async function decide(page: Page, action: string, confirmation: string, reached: string) {
+  await page.getByRole('button', { name: action, exact: true }).click();
+  const question = page.getByRole('alertdialog'), stage = page.getByText(reached, { exact: true });
+  await expect(question.or(stage).first()).toBeVisible();
+  if (await question.isVisible()) {
+    await expect(question).toContainText('Sections vides (7)');
+    await expect(question).not.toContainText('non validées');
+    await expect(question).not.toContainText('en brouillon');
+    await question.getByRole('button', { name: confirmation, exact: true }).click();
+  }
+  await expect(stage).toBeVisible();
+}
+
 test('from a notice to the approved dossier, with a second person', async ({ browser }) => {
   test.setTimeout(240_000);
   const open = async (role: 'member' | 'approver') => (await browser.newContext({ storageState: session(role) })).newPage();
@@ -88,12 +105,10 @@ test('from a notice to the approved dossier, with a second person', async ({ bro
 
   // Review asked by the one, approved by the other.
   await member.goto(bidUrl);
-  await member.getByRole('button', { name: 'Demander la revue' }).click();
-  await expect(member.getByText('En revue', { exact: true })).toBeVisible();
+  await decide(member, 'Demander la revue', 'Demander quand même', 'En revue');
   await expect(member.getByRole('button', { name: 'Approuver' })).toHaveCount(0);
   await approver.goto(bidUrl);
-  await approver.getByRole('button', { name: 'Approuver' }).click();
-  await expect(approver.getByText('Approuvée en interne', { exact: true })).toBeVisible();
+  await decide(approver, 'Approuver', 'Approuver quand même', 'Approuvée en interne');
 
   // Complete dossier.
   await member.goto('/workspace/proposals');
