@@ -19,8 +19,8 @@ async function transfer(path: string, init: RequestInit = {}) {
 export const uploadForm = (path: string, form: FormData) => transfer(path, { method: 'POST', body: form });
 
 /** Fetched rather than linked, so that a refusal is shown on the page instead of replacing it. */
-export async function downloadFile(path: string) {
-  const response = await transfer(path), header = response.headers.get('content-disposition') ?? '';
+export async function downloadFile(path: string, init?: RequestInit) {
+  const response = await transfer(path, init), header = response.headers.get('content-disposition') ?? '';
   const encoded = /filename\*=UTF-8''([^;]+)/.exec(header)?.[1], plain = /filename="([^"]+)"/.exec(header)?.[1];
   const link = document.createElement('a'), objectUrl = URL.createObjectURL(await response.blob());
   link.href = objectUrl;
