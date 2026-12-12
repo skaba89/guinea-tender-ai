@@ -198,3 +198,50 @@ test('a file sent without a bid is attached once and the bid stays in the addres
   await expect(owner.getByRole('navigation', { name: 'Sections du mémoire' })).toBeVisible();
   await expect(owner.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
 });
+
+test('a memoir text that is not saved is never lost without a confirmation', async ({ browser }) => {
+  const owner = await (await browser.newContext({ storageState: session('owner') })).newPage(), companyId = companies.main;
+  const { items } = (await api(owner, 'GET', `/api/opportunities?companyId=${companyId}`)).body as { items: { observationId: string }[] };
+  const create = async (title: string) => (await api(owner, 'POST', '/api/bids/drafts', { companyId, title, observationId: items[5].observationId })).body as { id: string };
+  const draft = await create('[Fictif] Texte en cours'), other = await create('[Fictif] Autre candidature');
+  const asked: string[] = [];
+  let accept = false;
+  owner.on('dialog', dialog => { asked.push(dialog.type()); return accept ? dialog.accept() : dialog.dismiss(); });
+  const area = owner.getByRole('textbox', { name: 'Texte' }), bid = owner.getByLabel('Candidature', { exact: true }), library = owner.getByRole('link', { name: 'Bibliothèque', exact: true });
+  const sections = owner.getByRole('navigation', { name: 'Sections du mémoire' });
+
+  await owner.goto(`/workspace/memoir?draft=${draft.id}`);
+  await area.fill('Texte en cours.');
+  // Another section: nothing is lost, so nothing is asked.
+  await sections.getByRole('button', { name: /Références/ }).click();
+  await expect(area).toHaveValue('');
+  await sections.getByRole('button', { name: /Non enregistrée/ }).click();
+  await expect(area).toHaveValue('Texte en cours.');
+  expect(asked).toEqual([]);
+
+  // Refused: the same bid, the same page and the same text, whatever the way out.
+  await bid.selectOption(other.id);
+  await expect(bid).toHaveValue(draft.id);
+  await library.click();
+  await library.press('Enter');
+  expect(asked).toEqual(['confirm', 'confirm', 'confirm']);
+  await owner.close({ runBeforeUnload: true });
+  await expect.poll(() => asked).toEqual(['confirm', 'confirm', 'confirm', 'beforeunload']);
+  await expect(owner).toHaveURL(new RegExp(`/memoir\\?draft=${draft.id}$`));
+  await expect(area).toHaveValue('Texte en cours.');
+
+  // Accepted: the other bid opens without the abandoned text.
+  accept = true;
+  await bid.selectOption(other.id);
+  await expect(bid).toHaveValue(other.id);
+  await expect(area).toHaveValue('');
+  expect(asked).toHaveLength(5);
+
+  // Once saved, the link is followed without any question.
+  await area.fill('Texte enregistré.');
+  await owner.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(owner.getByText('Section enregistrée.')).toBeVisible();
+  await library.click();
+  await expect(owner).toHaveURL(/\/workspace\/library$/);
+  expect(asked).toHaveLength(5);
+});
