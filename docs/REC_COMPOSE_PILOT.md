@@ -1,2 +1,0 @@
-# Isolated REC compose pilot
-CI initializes a fresh SQLite database in deploy/rec/data, starts the actual application image on loopback only and checks liveness, positive readiness and unauthenticated company access. No real customer data or deployment. The bind mount must be writable by the runtime UID (1000 in the pilot image). Never reuse an existing database or expose this compose file publicly. PostgreSQL runtime, RLS, TLS, backups and complete end-to-end admission remain separate. Do not copy real environment files into this directory.

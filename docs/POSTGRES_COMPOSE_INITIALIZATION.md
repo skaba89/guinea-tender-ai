@@ -1,2 +1,0 @@
-# Compose schema qualification
-CI uses a fresh named volume, initializes the schema through Prisma with a temporary PostgreSQL schema copy, and verifies transition from HTTP 503 to HTTP 200. Database port is not exposed: the CI-only override maps it to loopback for schema initialization. No production migration or existing database is modified. Runtime still uses an elevated disposable CI role; least privilege and RLS integration remain separate. Never run down -v against a persistent REC or production project.
