@@ -64,8 +64,8 @@ export async function readPreparation(db: PrismaClient, userId: string, companyI
   });
   const offers = await withTenant(db, userId, companyId, 'finance:read', tx => tx.financialOffer.findMany({ where: { companyId, bidDraftId }, orderBy: { updatedAt: 'desc' }, take: 50, select: { id: true, title: true, currentVersion: true, status: true } }));
   const today = todayInGuinea();
-  const pieces = await withTenant(db, userId, companyId, 'vault:read', tx => tx.vaultDocument.findMany({ where: { companyId, archivedAt: null }, orderBy: [{ kind: 'asc' }, { label: 'asc' }], take: 200, select: { id: true, kind: true, label: true, issuedOn: true, expiresOn: true } }));
-  return { ...content, offers, pieces: pieces.map(piece => ({ ...piece, validity: assessDocumentValidity(piece, today).status })) };
+  const pieces = await withTenant(db, userId, companyId, 'vault:read', tx => tx.vaultDocument.findMany({ where: { companyId, archivedAt: null }, orderBy: [{ kind: 'asc' }, { label: 'asc' }], take: 200, select: { id: true, kind: true, label: true, issuedOn: true, expiresOn: true, currentVersion: true } }));
+  return { ...content, offers, pieces: pieces.map(({ currentVersion, ...piece }) => ({ ...piece, hasFile: currentVersion > 0, validity: assessDocumentValidity(piece, today).status })) };
 }
 
 /** Freezes the content of the request. Each part is read with the permission that protects it. */
@@ -86,7 +86,8 @@ export async function freezeInput(db: PrismaClient, userId: string, request: Doc
     const rows = await tx.vaultDocument.findMany({ where: { companyId, id: { in: wanted }, archivedAt: null }, include: { versions: { orderBy: { version: 'desc' }, take: 1 } } });
     if (rows.length !== wanted.length) throw new HttpError(409, 'Une pièce choisie a été archivée ou n’existe plus. Rechargez la liste.');
     return wanted.map(pieceId => {
-      const row = rows.find(candidate => candidate.id === pieceId)!, file = row.versions[0];
+      const row = rows.find(candidate => candidate.id === pieceId)!, file = row.versions.at(0);
+      if (!file) throw new HttpError(409, `La pièce « ${row.label} » n’a pas de fichier dans le coffre. Ajoutez-le ou retirez la pièce.`);
       return { documentId: row.id, versionId: file.id, version: file.version, keyId: file.keyId, kind: row.kind, label: row.label, fileName: file.fileName, sha256: file.sha256, sizeBytes: file.sizeBytes, expiresOn: row.expiresOn, validity: assessDocumentValidity(row, today).status };
     });
   });

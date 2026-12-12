@@ -27,7 +27,7 @@ const formatDay = (value: string) => value.split('-').reverse().join('/');
 export function PreparationForm({ companyId, preparation, onRequested }: { companyId: string; preparation: Preparation; onRequested: () => Promise<void> }) {
   const { bid, offers, pieces, sections, requirements } = preparation;
   const [offerId, setOfferId] = useState(offers[0]?.id ?? '');
-  const [pieceIds, setPieceIds] = useState<string[]>(() => pieces.filter(piece => piece.validity !== 'expired').map(piece => piece.id));
+  const [pieceIds, setPieceIds] = useState<string[]>(() => pieces.filter(piece => piece.hasFile && piece.validity !== 'expired').map(piece => piece.id));
   const [letter, setLetter] = useState({ signatoryName: '', signatoryRole: '', place: '', validityDays: '' });
   const [busy, setBusy] = useState<DocumentKind | ''>('');
   const [error, setError] = useState('');
@@ -71,9 +71,10 @@ export function PreparationForm({ companyId, preparation, onRequested }: { compa
             <div className="max-h-72 space-y-2 overflow-y-auto">
               {pieces.map(piece => (
                 <label key={piece.id} className="flex items-start gap-3 rounded-md border p-3 text-sm">
-                  <input type="checkbox" className="mt-0.5 size-4" checked={pieceIds.includes(piece.id)} onChange={event => setPieceIds(list => event.target.checked ? [...list, piece.id] : list.filter(id => id !== piece.id))} />
+                  <input type="checkbox" className="mt-0.5 size-4" disabled={!piece.hasFile} checked={pieceIds.includes(piece.id)} onChange={event => setPieceIds(list => event.target.checked ? [...list, piece.id] : list.filter(id => id !== piece.id))} />
                   <span className="min-w-0"><span className="block font-medium break-words">{piece.label}</span><span className="text-muted-foreground">{vaultKinds[piece.kind] ?? piece.kind}{piece.expiresOn && ` · expire le ${formatDay(piece.expiresOn)}`}</span>
-                    {validityNotes[piece.validity] && <span className={piece.validity === 'expired' ? 'text-destructive' : 'text-amber-700'}> · {validityNotes[piece.validity]}</span>}</span>
+                    {validityNotes[piece.validity] && <span className={piece.validity === 'expired' ? 'text-destructive' : 'text-amber-700'}> · {validityNotes[piece.validity]}</span>}
+                    {!piece.hasFile && <span className="text-destructive"> · aucun fichier dans le coffre</span>}</span>
                 </label>
               ))}
             </div>

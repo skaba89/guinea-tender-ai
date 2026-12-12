@@ -58,7 +58,12 @@ test('the frozen content comes from the company, the bid and the permissions of 
   expect(input.pieces[0]).toMatchObject({ label: 'RCCM', validity: 'expired', version: 1 });
   expect(input.bid.approvedVersion).toBeNull();
   expect(JSON.stringify(input)).not.toContain('918273645');
-  expect(await readPreparation(db, 'member', a, bid)).toMatchObject({ offers: [{ id: offer.id }], pieces: [{ id: piece.id, validity: 'expired' }] });
+  expect(await readPreparation(db, 'member', a, bid)).toMatchObject({ offers: [{ id: offer.id }], pieces: [{ id: piece.id, validity: 'expired', hasFile: true }] });
+  // A piece recorded without its file is announced, and never asked for silently.
+  const empty = await db.vaultDocument.create({ data: { companyId: a, kind: 'attestation_sociale', label: 'CNSS', createdBy: 'member' } });
+  expect((await readPreparation(db, 'member', a, bid)).pieces.find(item => item.id === empty.id)).toMatchObject({ hasFile: false });
+  await expect(freezeInput(db, 'member', ask({ pieceIds: [empty.id] }))).rejects.toMatchObject({ status: 409 });
+  await db.vaultDocument.delete({ where: { id: empty.id } });
 
   await db.bidDraft.update({ where: { id: bid }, data: { stage: 'approved', version: 12 } });
   const approved = await freezeInput(db, 'member', ask()), alone = await freezeInput(db, 'member', ask({ kind: 'memoir_docx' }));
