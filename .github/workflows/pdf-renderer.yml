@@ -1,8 +1,13 @@
 name: PDF renderer pilot
 on:
   pull_request:
+    paths: ['scripts/**.py', 'deploy/document-worker/**', '.github/workflows/pdf-renderer.yml']
   push:
     branches: [main]
+# A newer push replaces the run of a pull request. Runs on main are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
