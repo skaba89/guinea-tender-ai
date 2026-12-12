@@ -11,6 +11,7 @@ import { POST as exportOffer } from '../app/api/finance/offers/export/route';
 import { renderPriceSchedule } from './bpu-dqe';
 import { unzip } from './bpu-dqe.test';
 import { changeOfferStatus, changeTaxRule, createOffer, createTaxRule, exportSchedule, listFinance, readOffer, saveOfferVersion } from './financial-repository';
+import { createTemplate, createTemplateSchema, deleteTemplate, listTemplates, MAX_TEMPLATES, readTemplate } from './financial-templates';
 import { HttpError } from './tenant-route';
 import { TenantForbiddenError } from './tenant-scope';
 
@@ -113,4 +114,23 @@ test('an offer is frozen once its bid leaves the drafting stage', async () => {
   await db.bidDraft.update({ where: { id: bid.id }, data: { stage: 'drafting' } });
   expect(await status(saveOfferVersion(db, 'member', { ...content, companyId: a, offerId: id, expectedVersion: 1, bidDraftId: bid.id }))).toBe(200);
   expect(await status(createOffer(db, 'member', { ...content, companyId: a, currency: 'GNF', bidDraftId: 'unknown' }))).toBe(404);
+});
+
+test('templates hold no price, belong to one company and are bounded', async () => {
+  const line = { reference: 'P1', designation: 'Câblage', unit: 'ml' }, input = (changes = {}) => createTemplateSchema.parse({ companyId: a, kind: 'dqe', name: 'Réseau', lines: [{ ...line, quantity: '12.5' }], ...changes });
+  for (const refused of [{ lines: [{ ...line, quantity: '1', unitPriceMinor: '35000' }] }, { lines: [{ ...line, quantity: '1', cost: '1' }] }, { lines: [line] }, { kind: 'bpu' }, { lines: [] }, { name: ' ' }]) expect(() => input(refused)).toThrow();
+  const { id } = await createTemplate(db, 'member', input());
+  expect((await readTemplate(db, 'owner', a, id)).lines).toEqual([{ ...line, quantity: '12.5' }]);
+  expect((await Promise.all([1, 2].map(() => status(createTemplate(db, 'member', input({ name: 'Double' })))))).sort()).toEqual([200, 409]);
+  expect(await status(createTemplate(db, 'member', input({ kind: 'bpu', lines: [line] })))).toBe(200);
+  expect(await status(createTemplate(db, 'viewer', input({ name: 'X' })))).toBe(403);
+  expect(await status(listTemplates(db, 'stranger', a))).toBe(403);
+  expect((await listTemplates(db, 'stranger', b)).templates).toEqual([]);
+  expect(await status(readTemplate(db, 'stranger', b, id))).toBe(404);
+  expect(await status(deleteTemplate(db, 'stranger', { companyId: b, templateId: id }))).toBe(404);
+  await deleteTemplate(db, 'member', { companyId: a, templateId: id });
+  expect(await status(deleteTemplate(db, 'member', { companyId: a, templateId: id }))).toBe(404);
+  expect(await db.auditEvent.count({ where: { entityId: id } })).toBe(2);
+  await db.financialTemplate.createMany({ data: Array.from({ length: MAX_TEMPLATES }, (_, index) => ({ companyId: a, kind: 'bpu', name: `M${index}`, contentJson: '{"lines":[]}', createdBy: 'member' })) });
+  expect(await status(createTemplate(db, 'member', input({ name: 'De trop' })))).toBe(409);
 });

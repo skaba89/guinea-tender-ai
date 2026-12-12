@@ -5,6 +5,7 @@ import { BadgeCheck, FileSpreadsheet, Loader2, Lock, Plus, RotateCcw, Save, Tras
 import { useCompany } from '@/components/company-context';
 import { OfferStatus, type Finance, type Offer } from '@/components/financial-types';
 import { NativeSelect } from '@/components/native-select';
+import { OfferTemplates } from '@/components/offer-templates';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -15,6 +16,7 @@ import {
   amountToDecimal, calculateMargin, calculateOffer, CalculationError, currencyDecimals, formatAmount, normalizeDecimal,
   parseAmount, parseRate, priceForMargin, QUANTITY_DECIMALS, rateToText, type Currency, type OfferLine,
 } from '@/lib/financial-calculation';
+import type { TemplateLine } from '@/lib/financial-templates';
 
 // The form keeps what the user typed; it is converted once, below, for both the totals and the request.
 type Row = { id: string; reference: string; designation: string; unit: string; quantity: string; price: string; discount: string; cost: string };
@@ -35,6 +37,7 @@ function readRows(rows: Row[], currency: Currency) {
     const quantity = normalizeDecimal(row.quantity, QUANTITY_DECIMALS), unitPriceMinor = parseAmount(row.price, currency), discount = parseRate(row.discount.trim() || '0'), cost = row.cost.trim() ? parseAmount(row.cost, currency) : undefined;
     const problem = !row.designation.trim() ? 'Désignation manquante.' : !row.unit.trim() ? 'Unité manquante.'
       : quantity === null || quantity === '0' ? 'Quantité invalide : nombre positif, six décimales au plus.'
+      : !row.price.trim() ? 'Prix unitaire à saisir.'
       : unitPriceMinor === null ? `Prix unitaire invalide${currencyDecimals[currency] ? '' : ` : le ${currency} n’a pas de décimales`}.`
       : discount === null ? 'Remise invalide (0 à 100 %).' : cost === null ? 'Coût interne invalide.' : null;
     if (problem) { problems.set(row.id, problem); continue; }
@@ -86,6 +89,25 @@ export function FinancialEditor({ companyId, finance, offer, onSaved, onVersion 
   }, [rows, currency, discount, taxRuleIds, finance.taxRules, offer]);
 
   const change = (id: string, field: keyof Row, value: string) => { setRows(list => list.map(row => row.id === id ? { ...row, [field]: value } : row)); setDirty(true); };
+
+  function insertTemplate(lines: TemplateLine[]) {
+    // A row left untouched by "new offer" makes way for the template.
+    const kept = rows.filter(row => row.reference.trim() || row.designation.trim() || row.unit.trim() || row.price.trim() || row.cost.trim());
+    if (kept.length + lines.length > 300) return 'Une offre compte 300 lignes au plus.';
+    setRows([...kept, ...lines.map(line => ({ ...newRow(), reference: line.reference, designation: line.designation, unit: line.unit, quantity: line.quantity?.replace('.', ',') ?? '' }))]);
+    setDirty(true);
+    return null;
+  }
+  function templateLines(withQuantities: boolean): TemplateLine[] | string {
+    const lines: TemplateLine[] = [];
+    for (const [index, row] of rows.entries()) {
+      const quantity = normalizeDecimal(row.quantity, QUANTITY_DECIMALS);
+      if (!row.designation.trim() || !row.unit.trim()) return `Ligne ${index + 1} : désignation ou unité manquante.`;
+      if (withQuantities && (quantity === null || quantity === '0')) return `Ligne ${index + 1} : quantité invalide.`;
+      lines.push({ reference: row.reference.trim(), designation: row.designation.trim(), unit: row.unit.trim(), ...(withQuantities ? { quantity: quantity! } : {}) });
+    }
+    return lines;
+  }
 
   function applyMargin() {
     const points = parseRate(targetMargin);
@@ -188,6 +210,8 @@ export function FinancialEditor({ companyId, finance, offer, onSaved, onVersion 
           </ol>
           <Button type="button" variant="outline" disabled={rows.length >= 300} onClick={() => { setRows(list => [...list, newRow()]); setDirty(true); }}><Plus aria-hidden="true" />Ajouter une ligne</Button>
         </section>
+
+        {canWrite && <OfferTemplates companyId={companyId} onInsert={insertTemplate} readLines={templateLines} />}
 
         <div className="grid gap-6 lg:grid-cols-2">
           <Panel title="Montant de l’offre">

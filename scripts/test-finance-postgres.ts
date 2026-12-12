@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { reviewBid } from '../src/lib/bid-review';
 import { createCompanyForUser } from '../src/lib/company-repository';
 import { changeTaxRule, createOffer, createTaxRule, exportSchedule, readOffer, saveOfferVersion } from '../src/lib/financial-repository';
+import { createTemplate, deleteTemplate, listTemplates, readTemplate } from '../src/lib/financial-templates';
 import { withCompanyScope } from '../src/lib/tenant-scope';
 
 if (process.env.RLS_TEST_DISPOSABLE_DATABASE !== 'true' || !process.env.DATABASE_URL || !process.env.ADMIN_DATABASE_URL) throw Error('Refusing to run: set RLS_TEST_DISPOSABLE_DATABASE=true on a throwaway database');
@@ -43,5 +44,11 @@ try {
     if (review === save) throw Error(`FAILED: review and save both ${save ? 'succeeded' : 'failed'}`);
   }
   check('20 races between a review request and a save: exactly one wins each time', true);
+
+  const template = { companyId: a.id, kind: 'bpu' as const, name: 'Synthetic', lines: [{ reference: '', designation: 'X', unit: 'u' }] };
+  const twice = await Promise.allSettled([1, 2].map(() => createTemplate(app, alice.id, template)));
+  check('two templates with the same name at once: one is kept, the other gets a clear conflict', twice.filter(result => result.status === 'fulfilled').length === 1 && twice.some(result => result.status === 'rejected' && result.reason.status === 409));
+  const { id: templateId } = (await listTemplates(app, alice.id, a.id)).templates[0];
+  check('another company neither reads nor deletes a template', await fails(readTemplate(app, bob.id, b.id, templateId)) && await fails(readTemplate(app, bob.id, a.id, templateId)) && await fails(deleteTemplate(app, bob.id, { companyId: b.id, templateId })));
   console.log(`${passed} checks passed`);
 } finally { await app.$disconnect(); await admin.$disconnect(); }
