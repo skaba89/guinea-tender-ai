@@ -99,3 +99,13 @@
     @apply bg-background text-foreground;
   }
 }
+
+/* Notifications (sonner, "richColors"): the library's light texts do not reach AA contrast
+   on their own backgrounds (3.1 to 4.4). "ol" makes these rules win over the library's
+   sheet, which is added later. Its dark texts already do (6.6 to 12.3). */
+ol[data-sonner-toaster][data-sonner-theme="light"] {
+  --success-text: hsl(140, 100%, 20%);
+  --info-text: hsl(210, 92%, 33%);
+  --warning-text: hsl(31, 92%, 27%);
+  --error-text: hsl(360, 100%, 35%);
+}
