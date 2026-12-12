@@ -31,7 +31,6 @@ export function KeepOfflineButton({ userId, companyId, draftId }: { userId: stri
     <div className="space-y-2 rounded-lg border bg-card p-4 text-sm sm:px-5">
       {kept ? (
         <div className="flex flex-wrap items-center gap-3">
-          {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
           <a href="/offline" className="text-primary underline-offset-4 hover:underline">Ouvrir la copie de travail hors connexion</a>
           <Button size="sm" variant="ghost" disabled={busy || kept.unsent > 0} title={kept.unsent ? 'Des modifications ne sont pas encore envoyées' : undefined} onClick={() => run(() => forgetDraft({ userId, companyId }, draftId))}><Trash2 aria-hidden="true" />Retirer de cet appareil</Button>
         </div>

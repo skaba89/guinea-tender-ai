@@ -9,7 +9,8 @@ const version = z.number().int().min(0);
 
 // Administrative files and financial data never enter the device cache.
 const blockedSection = /^(rccm|nif|attestation_fiscale|attestation_sociale|certification|reference|justificatif|vault|administrative|financial|finance|costs?|margins?|offer)$/i;
-const sectionKey = z.string().regex(/^[a-z][a-z0-9_]{0,79}$/).refine(key => !blockedSection.test(key), 'Not available offline');
+export const allowedOffline = (key: string) => !blockedSection.test(key);
+const sectionKey = z.string().regex(/^[a-z][a-z0-9_]{0,79}$/).refine(allowedOffline, 'Not available offline');
 
 const sectionFields = z.object({ body: z.string().max(20_000) }).strict();
 const titleFields = z.object({ title: z.string().trim().min(1).max(500) }).strict();

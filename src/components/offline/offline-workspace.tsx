@@ -45,7 +45,6 @@ export function OfflineWorkspace() {
         <header className="flex flex-wrap items-end justify-between gap-4 border-b pb-5">
           <div className="space-y-1">
             {online && (
-              // eslint-disable-next-line @next/next/no-html-link-for-pages
               <a href="/workspace/bids" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" aria-hidden="true" />Candidatures</a>
             )}
             <h1 className="text-2xl font-semibold">Travail hors connexion</h1>
