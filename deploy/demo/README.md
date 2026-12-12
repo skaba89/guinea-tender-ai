@@ -62,16 +62,25 @@ Une tâche ponctuelle (`migrate`, `accounts`, `collect`) ajoute 384 Mio au plus,
 
 `postgres:16` s'ajoute (667 Mo) s'il n'est pas déjà sur le serveur. Prévoyez 3 Go libres pour l'installation, et jusqu'à autant pour garder la version précédente, nécessaire à `rollback` (moins si les dépendances n'ont pas changé).
 
-### Modèle d'IA local
-
-Il n'est pas installé avec la démonstration. Mesuré le 12/12 sur un serveur partagé dont l'échange était plein, avec `qwen3:0.6b` (contexte de 2048 jetons) : Ollama 1 419 Mio au plus, dont environ 800 Mio non récupérables, et Gateway 310 Mio au plus.
+### Lecture des PDF et modèle d'IA
 
 | Configuration | Pic total |
 |---|---|
-| Sans modèle (retenue) | 0,33 Gio |
-| Avec Ollama et la Gateway en permanence | 2,0 Gio |
+| Saisie manuelle des exigences (installée) | 342 Mio |
+| Avec un lecteur de PDF, sans modèle (recommandée, service à ajouter) | 692 Mio |
+| Avec la Gateway et Ollama en permanence (déconseillée) | 2,0 Gio |
 
-Si la marge du serveur est inférieure à 4 Gio, n'exécutez pas le modèle en permanence. Avec l'analyse des DAO de #257, les résultats sont enregistrés en base : lancez-la avant la présentation, puis arrêtez Ollama. Les exigences, leurs pages et leur validation restent disponibles.
+Le lecteur est une instance de la DSIG AI Gateway propre à Tender360. `/v1/documents/extract` y fonctionne sans Ollama, sans base et sans Valkey. Essai du 12/12 avec des PDF fictifs, un processeur, 512 Mio sans échange et aucun réseau : 84 Mio au repos, 350 Mio au plus.
+
+| PDF | Durée |
+|---|---|
+| 50 pages de texte | 3,3 s |
+| 5 pages scannées, 200 points par pouce | 22 s |
+| 10 pages scannées, 300 points par pouce | 40 s |
+
+`OMP_THREAD_LIMIT=1` est indispensable : sans ce réglage, les 5 pages scannées ont échoué après 146 s. La Gateway abandonne après 180 s : envoyez un DAO scanné par parties de 20 pages au plus.
+
+Avec `ENABLE_DAO_AI=false`, les exigences sont repérées par mots-clés puis validées à la main. Pour montrer le modèle (`qwen3:0.6b` : Ollama 1 419 Mio et Gateway 310 Mio au plus), lancez l'analyse avant la présentation, puis arrêtez Ollama : les résultats sont enregistrés en base.
 
 ## Tentatives de connexion
 
