@@ -1,8 +1,10 @@
-// Memoir sections under PostgreSQL with the restricted web role. Needs a DISPOSABLE
+// Memoir sections and DAO requirements under PostgreSQL with the restricted web role. Needs a DISPOSABLE
 // migrated database: ADMIN_DATABASE_URL (owner) and DATABASE_URL (tender360_app login).
 import { PrismaClient } from '@prisma/client';
 import { createCompanyForUser } from '../src/lib/company-repository';
 import { BidSectionError, listSectionVersions, saveBidSection } from '../src/lib/bid-sections';
+import { DaoAnalysisError, reviewRequirements, storeReadPages } from '../src/lib/dao-analysis';
+import { reviewBid } from '../src/lib/bid-review';
 import { withCompanyScope, withTenant } from '../src/lib/tenant-scope';
 
 if (process.env.RLS_TEST_DISPOSABLE_DATABASE !== 'true') throw Error('Refusing to run: set RLS_TEST_DISPOSABLE_DATABASE=true on a throwaway database');
@@ -38,6 +40,21 @@ try {
     await withCompanyScope(app, a.id, tx => tx.bidDraft.updateMany({ where: { id: draft.id }, data: { stage: 'drafting' } }));
   }
   check('10 races between a change of stage and an edit: exactly one of the two succeeds', true);
+
+  // The same race for the requirements, against the real request for review.
+  let analysis = await withTenant(app, alice.id, a.id, 'bid:write', tx => storeReadPages(tx, { companyId: a.id, userId: alice.id, bidDraftId: draft.id, analysisId: null, fileName: 'dao.pdf', bytes: new Uint8Array([1]), pages: [], readMs: 0 }));
+  for (let round = 0; round < 10; round++) {
+    const seen = await withCompanyScope(app, a.id, tx => tx.bidDraft.findUniqueOrThrow({ where: { id: draft.id } }));
+    const [reviewed, added] = await Promise.allSettled([
+      reviewBid(app, alice.id, { companyId: a.id, draftId: draft.id, action: 'request_review', expectedVersion: seen.version }),
+      withTenant(app, alice.id, a.id, 'bid:write', tx => reviewRequirements(tx, { companyId: a.id, userId: alice.id, id: analysis.id, revision: analysis.revision, changes: [], add: { title: `Exigence ${round}`, section: 'technical', mandatory: 'yes', page: 1, quote: 'Texte.' } })),
+    ]);
+    if ((reviewed.status === 'fulfilled') === (added.status === 'fulfilled')) throw Error(`FAILED: round ${round}: review ${reviewed.status}, requirement ${added.status}`);
+    if (added.status === 'fulfilled') analysis = added.value;
+    else if (!(added.reason instanceof DaoAnalysisError && added.reason.code === 'draft_locked')) throw added.reason;
+    await withCompanyScope(app, a.id, tx => tx.bidDraft.updateMany({ where: { id: draft.id }, data: { stage: 'drafting' } }));
+  }
+  check('10 races between a request for review and a requirement: exactly one of the two succeeds', true);
 
   let refusal = '';
   try { await withTenant(app, bob.id, b.id, 'bid:write', tx => saveBidSection(tx, { companyId: b.id, bidDraftId: draft.id, sectionKey: 'methodology', body: 'Vol.', expectedVersion: 0, authorId: bob.id, origin: 'manual' })); }
