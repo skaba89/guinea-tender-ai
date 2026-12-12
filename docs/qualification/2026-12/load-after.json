@@ -1,87 +1,87 @@
 {
-  "date": "2026-12-12T09:24:45.198Z",
-  "commit": "2cca838bb9cec9d8e66519f87b4179d0b95917f2",
+  "date": "2026-12-12T12:34:06.288Z",
+  "commit": "6c9781e1df426ca1d45c1620addf3500f859a201",
   "users": 50,
   "seconds": 61,
   "machine": {
     "cpus": 4,
-    "model": "AMD EPYC 9V74 80-Core Processor",
+    "model": "AMD EPYC 9V45 96-Core Processor",
     "memoryGb": 16,
     "note": "load generator, application and database share this machine",
     "load1": [
-      2.7,
-      2.9,
-      2.7,
-      2.6,
-      2.9,
-      2.8,
-      3.1,
-      2.9,
-      2.9,
-      2.7,
-      3.1,
-      3
+      1.8,
+      1.7,
+      1.6,
+      1.6,
+      1.5,
+      1.5,
+      1.4,
+      1.9,
+      2.1,
+      2.1,
+      2,
+      2
     ]
   },
-  "requestsPerSecond": 123,
+  "requestsPerSecond": 145,
   "errorRate": 0,
   "errors": {},
   "milliseconds": {
     "all": {
-      "requests": 7427,
-      "p50": 354,
-      "p95": 808,
-      "p99": 890,
-      "max": 1016
+      "requests": 8809,
+      "p50": 290,
+      "p95": 711,
+      "p99": 799,
+      "max": 916
     },
     "/workspace": {
-      "requests": 1065,
-      "p50": 98,
-      "p95": 201,
-      "p99": 267,
-      "max": 373
+      "requests": 1259,
+      "p50": 84,
+      "p95": 174,
+      "p99": 243,
+      "max": 383
     },
     "/api/companies/cockpit": {
-      "requests": 1072,
-      "p50": 321,
-      "p95": 475,
-      "p99": 538,
-      "max": 654
+      "requests": 1266,
+      "p50": 261,
+      "p95": 431,
+      "p99": 512,
+      "max": 611
     },
     "/api/companies/opportunities": {
-      "requests": 1071,
-      "p50": 627,
-      "p95": 784,
-      "p99": 828,
-      "max": 885
+      "requests": 1273,
+      "p50": 534,
+      "p95": 701,
+      "p99": 742,
+      "max": 801
     },
     "/api/companies/deadlines": {
-      "requests": 1063,
-      "p50": 766,
-      "p95": 899,
-      "p99": 956,
-      "max": 1016
+      "requests": 1260,
+      "p50": 661,
+      "p95": 813,
+      "p99": 870,
+      "max": 916
     },
     "/api/companies/usage": {
-      "requests": 1046,
-      "p50": 435,
-      "p95": 604,
-      "p99": 654,
-      "max": 700
+      "requests": 1247,
+      "p50": 350,
+      "p95": 516,
+      "p99": 593,
+      "max": 650
     },
     "/api/companies/profile": {
-      "requests": 1052,
-      "p50": 280,
-      "p95": 411,
-      "p99": 467,
-      "max": 517
+      "requests": 1251,
+      "p50": 215,
+      "p95": 371,
+      "p99": 442,
+      "max": 562
     },
     "/api/bids/drafts": {
-      "requests": 1058,
-      "p50": 286,
-      "p95": 428,
-      "p99": 492,
-      "max": 530
+      "requests": 1253,
+      "p50": 234,
+      "p95": 363,
+      "p99": 473,
+      "max": 608
     }
   }
 }

@@ -44,10 +44,10 @@ Mesures faites dans GitHub Actions le 12/12/2026, avec les limites de `compose.y
 
 | Conteneur | Limite | Au repos | Pic, 50 utilisateurs simulés |
 |---|---|---|---|
-| `tender360-web` | 512 Mio | 66 Mio | 171 Mio |
-| `tender360-demo-db` | 256 Mio | 29 Mio | 114 Mio |
+| `tender360-web` | 512 Mio | 66 Mio | 186 Mio |
+| `tender360-demo-db` | 256 Mio | 29 Mio | 113 Mio |
 | `tender360-demo-worker` | 192 Mio | 32 Mio | 57 Mio |
-| **Total** | **960 Mio** | **127 Mio** | **342 Mio** |
+| **Total** | **960 Mio** | **127 Mio** | **356 Mio** |
 
 Une tâche ponctuelle (`migrate`, `accounts`, `collect`) ajoute 384 Mio au plus, le temps de son exécution.
 
@@ -66,8 +66,8 @@ Une tâche ponctuelle (`migrate`, `accounts`, `collect`) ajoute 384 Mio au plus,
 
 | Configuration | Pic total |
 |---|---|
-| Saisie manuelle des exigences (installée) | 342 Mio |
-| Avec un lecteur de PDF, sans modèle (recommandée, service à ajouter) | 692 Mio |
+| Saisie manuelle des exigences (installée) | 356 Mio |
+| Avec un lecteur de PDF, sans modèle (recommandée, service à ajouter) | 706 Mio |
 | Avec la Gateway et Ollama en permanence (déconseillée) | 2,0 Gio |
 
 Le lecteur est une instance de la DSIG AI Gateway propre à Tender360. `/v1/documents/extract` y fonctionne sans Ollama, sans base et sans Valkey. Essai du 12/12 avec des PDF fictifs, un processeur, 512 Mio sans échange et aucun réseau : 84 Mio au repos, 350 Mio au plus.

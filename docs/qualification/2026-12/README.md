@@ -15,18 +15,18 @@ Tout a été exécuté dans GitHub Actions (machine partagée à 4 cœurs, 16 Go
 
 ## Charge
 
-50 utilisateurs connectés, lectures seules, 61 s, 2000 avis fictifs. Les deux premières mesures ont eu lieu avant et après la mise en mémoire de la liste d'avis (`latestNotices`), sur le même type de machine (`load-before.json`, `load-after.json`).
+50 utilisateurs connectés, lectures seules, 61 s, 2000 avis fictifs. « Après » : avec la liste d'avis gardée en mémoire par #254, web limité à 512 Mio et base à 256 Mio, sans échange (limites de la démonstration).
 
-| | Avant (`d8a21fe8`) | Après (`d38961e5`) | Après, limites de la démonstration (`f7db2905`) |
-|---|---|---|---|
-| Requêtes par seconde | 43 | 123 | 97 |
-| Erreurs | 0 | 0 | 0 |
-| Toutes les requêtes, p50 / p95 / p99 | 1100 / 2425 / 2785 ms | 354 / 808 / 890 ms | 447 / 1046 / 1152 ms |
-| Avis classés, p50 / p95 | 1779 / 2420 ms | 627 / 784 ms | 790 / 1002 ms |
-| Échéances, p50 / p95 | 2179 / 2901 ms | 766 / 899 ms | 988 / 1158 ms |
-| Cockpit, p50 / p95 | 804 / 1255 ms | 321 / 475 ms | 407 / 593 ms |
+| | Avant (`d8a21fe8`) | Après (`ee5d8b86`, #265) |
+|---|---|---|
+| Requêtes par seconde | 43 | 145 |
+| Erreurs | 0 | 0 |
+| Toutes les requêtes, p50 / p95 / p99 | 1100 / 2425 / 2785 ms | 290 / 711 / 799 ms |
+| Avis classés, p50 / p95 | 1779 / 2420 ms | 534 / 701 ms |
+| Échéances, p50 / p95 | 2179 / 2901 ms | 661 / 813 ms |
+| Cockpit, p50 / p95 | 804 / 1255 ms | 261 / 431 ms |
 
-Troisième colonne (`load-demo-limits.json`) : web limité à 512 Mio, base à 256 Mio, sans échange, sur un processeur différent (EPYC 7763 au lieu de 9V74). Pics : web 171 Mio, base 114 Mio, worker 57 Mio, aucun arrêt pour manque de mémoire.
+Pics de mémoire : web 186 Mio, base 113 Mio, worker 57 Mio, aucun arrêt pour manque de mémoire. Les processeurs diffèrent (EPYC 9V74 avant, 9V45 après) : une partie du gain peut en venir. Fichiers : `load-before.json`, `load-after.json`.
 
 Les utilisateurs simulés enchaînent les requêtes sans pause : la charge est plus forte que celle de 50 personnes.
 
