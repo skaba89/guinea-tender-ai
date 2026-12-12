@@ -151,7 +151,8 @@ test.skipIf(process.env.RLS_TEST_DISPOSABLE_DATABASE !== 'true')('the web server
   const { invoice } = await pay(), { companyId } = ids;
   await expect(withTenant(database.db, ids.owner, companyId, 'billing:manage', tx => tx.invoice.update({ where: { id: invoice.id }, data: { status: 'paid' } }))).rejects.toThrow();
   await expect(withTenant(database.db, ids.owner, companyId, 'billing:manage', tx => tx.companySubscription.create({ data: { companyId, plan: 'starter', status: 'active', validUntil: new Date(Date.now() + DAY) } }))).rejects.toThrow();
-  await expect(database.db.paymentEvent.create({ data: { provider: 'sandbox', eventId: randomUUID(), fingerprint: 'f', providerReference: 'r', currency: 'GNF', amountMinor: 1, providerStatus: 'succeeded', outcome: 'activated' } })).rejects.toThrow();
+  const forged = async () => { await database.db.paymentEvent.create({ data: { provider: 'sandbox', eventId: randomUUID(), fingerprint: 'f', providerReference: 'r', currency: 'GNF', amountMinor: 1, providerStatus: 'succeeded', outcome: 'activated' } }); };
+  await expect(forged()).rejects.toThrow();
   expect(await subscription()).toBeNull();
 });
 
