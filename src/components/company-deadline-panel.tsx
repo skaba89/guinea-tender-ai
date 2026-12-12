@@ -5,7 +5,7 @@ import { useCompany } from '@/components/company-context';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ErrorState, LoadingState, Panel } from '@/components/workspace-ui';
-import { fetchJson } from '@/lib/fetch-json';
+import { api } from '@/lib/api-client';
 
 type Alert = { key: string; title: string; deadlineAt: string; remainingHours: number };
 const remaining = (hours: number) => hours < 48 ? `${hours} h restantes` : `${Math.floor((hours - 1) / 24)} j restants`;
@@ -15,7 +15,7 @@ export function CompanyDeadlinePanel() {
   const [horizon, setHorizon] = useState('7');
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: ['deadlines', companyId, horizon], enabled: !!companyId,
-    queryFn: () => fetchJson<{ alerts: Alert[] }>(`/api/companies/deadlines?companyId=${encodeURIComponent(companyId)}&horizonDays=${horizon}`).then(result => result.alerts),
+    queryFn: () => api<{ alerts: Alert[] }>(`/api/companies/deadlines?companyId=${encodeURIComponent(companyId)}&horizonDays=${horizon}`).then(result => result.alerts),
   });
   return (
     <Panel title="Dates limites des avis" description="Avis de vos domaines et pays d’intervention.">

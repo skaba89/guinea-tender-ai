@@ -14,7 +14,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { ErrorState, LoadingState, PageHeader, Panel, WorkspacePage } from '@/components/workspace-ui';
 import { africanCountries, countryName } from '@/lib/african-countries';
 import { companyProfileSchema, type CompanyProfile } from '@/lib/company-profile';
-import { ApiError, fetchJson } from '@/lib/fetch-json';
+import { ApiError, api } from '@/lib/api-client';
 
 const emptyProfile: CompanyProfile = { legalName: '', country: 'GN', sectors: [], skills: [], operatingCountries: ['GN'], references: [] };
 const lines = (value: string) => [...new Set(value.split('\n').map(line => line.trim()).filter(Boolean))];
@@ -97,18 +97,18 @@ export function CompanyProfileForm() {
   const [creating, setCreating] = useState(false);
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: ['profile', companyId], enabled: !!companyId, staleTime: 0,
-    queryFn: () => fetchJson<{ profile: CompanyProfile; updatedAt: string }>(`/api/companies/profile?companyId=${encodeURIComponent(companyId)}`),
+    queryFn: () => api<{ profile: CompanyProfile; updatedAt: string }>(`/api/companies/profile?companyId=${encodeURIComponent(companyId)}`),
   });
 
   async function update(profile: CompanyProfile) {
-    const { updatedAt } = await fetchJson<{ updatedAt: string }>('/api/companies/profile', { method: 'PUT', body: { companyId, baseUpdatedAt: data!.updatedAt, profile } });
+    const { updatedAt } = await api<{ updatedAt: string }>('/api/companies/profile', { method: 'PUT', body: { companyId, baseUpdatedAt: data!.updatedAt, profile } });
     queryClient.setQueryData(['profile', companyId], { profile, updatedAt });
     void queryClient.invalidateQueries({ queryKey: ['opportunities', companyId] });
     toast.success('Profil enregistré.');
     router.refresh();
   }
   async function create(profile: CompanyProfile) {
-    const created = await fetchJson<{ id: string }>('/api/companies', { method: 'POST', body: profile });
+    const created = await api<{ id: string }>('/api/companies', { method: 'POST', body: profile });
     toast.success('Entreprise créée.');
     setCreating(false);
     selectCompany(created.id);

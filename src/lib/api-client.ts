@@ -12,7 +12,7 @@ const messages: Record<number, string> = {
 // Generic English answers of the shared route helpers, replaced by the text above.
 const generic = new Set(['Invalid request', 'Forbidden', 'Unauthorized', 'Service unavailable', 'Request too large', 'Invalid JSON']);
 
-export async function api<T>(path: string, options: { method?: 'GET' | 'POST' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+export async function api<T>(path: string, options: { method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {

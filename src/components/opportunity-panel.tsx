@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { EmptyState, ErrorState, LoadingState, Panel } from '@/components/workspace-ui';
-import { ApiError, fetchJson } from '@/lib/fetch-json';
+import { ApiError, api } from '@/lib/api-client';
 import { filterRadar } from '@/lib/radar-filter';
 import { workspaceHref, workspacePageExists } from '@/lib/workspace-navigation';
 
@@ -23,7 +23,7 @@ const SHORT_LIST = 6;
 export function useOpportunities(companyId: string) {
   return useQuery({
     queryKey: ['opportunities', companyId], enabled: !!companyId,
-    queryFn: () => fetchJson<{ opportunities: Opportunity[] }>(`/api/companies/opportunities?companyId=${encodeURIComponent(companyId)}`).then(data => data.opportunities),
+    queryFn: () => api<{ opportunities: Opportunity[] }>(`/api/companies/opportunities?companyId=${encodeURIComponent(companyId)}`).then(data => data.opportunities),
   });
 }
 
@@ -34,7 +34,7 @@ export function OpportunityPanel() {
   const [query, setQuery] = useState(''), [priority, setPriority] = useState('all'), [showAll, setShowAll] = useState(false);
 
   const createDraft = useMutation({
-    mutationFn: (opportunity: Opportunity) => fetchJson('/api/bids/drafts', { method: 'POST', body: { companyId, title: opportunity.title.slice(0, 500), observationId: opportunity.observationId } }),
+    mutationFn: (opportunity: Opportunity) => api('/api/bids/drafts', { method: 'POST', body: { companyId, title: opportunity.title.slice(0, 500), observationId: opportunity.observationId } }),
     onSuccess: () => {
       toast.success('Candidature créée.');
       void queryClient.invalidateQueries({ queryKey: ['drafts', companyId] });

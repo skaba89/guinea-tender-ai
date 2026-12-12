@@ -1,6 +1,7 @@
 // Background process, separate from the web server. It starts each scheduled command
 // below as its own process, one run at a time; a failure is logged and the command is
-// started again at the next interval.
+// started again at the next interval. A command that exits with 2 has done its work but
+// found something that a person must look at: the log says so, it is not a failure.
 //   bun scripts/worker.ts            run until SIGTERM
 //   bun scripts/worker.ts --health   exit 0 when the last database check is recent
 // DATABASE_URL must be the worker role (tender360_jobs).
@@ -10,9 +11,14 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { PrismaClient } from '@prisma/client';
 
+const on = (name: string) => process.env[name] === 'true';
 type Job = { name: string; enabled: boolean; everyMs: number; command: string[] };
 const jobs: Job[] = [
-  { name: 'collection', enabled: process.env.ENABLE_PUBLISHER_COLLECTION === 'true', everyMs: 6 * 3600_000, command: ['bun', 'scripts/collect-publishers.ts'] },
+  { name: 'collection', enabled: on('ENABLE_PUBLISHER_COLLECTION'), everyMs: 6 * 3600_000, command: ['bun', 'scripts/collect-publishers.ts'] },
+  // Also needs WORKER_DATABASE_URL, APP_ORIGIN and the settings of each channel (docs/P08_NOTIFICATION_PROVIDERS.md).
+  { name: 'notifications', enabled: on('NOTIFICATION_EMAIL_ENABLED') || on('NOTIFICATION_WHATSAPP_ENABLED'), everyMs: 5 * 60_000, command: ['bun', 'scripts/notification-worker.ts'] },
+  // Also needs WORKER_DATABASE_URL (docs/P10_PAYMENT_PROVIDERS.md).
+  { name: 'payments', enabled: on('ENABLE_PAYMENT_RECONCILIATION'), everyMs: 5 * 60_000, command: ['bun', 'scripts/payment-worker.ts'] },
 ];
 
 const heartbeatFile = join(tmpdir(), 'tender360-worker-heartbeat');
@@ -46,7 +52,7 @@ async function repeat(job: Job) {
     stop.signal.addEventListener('abort', cancel, { once: true });
     const exitCode = await child.exited;
     stop.signal.removeEventListener('abort', cancel);
-    log({ event: exitCode === 0 ? 'job_done' : 'job_failed', job: job.name, exitCode, ms: Date.now() - startedAt });
+    log({ event: exitCode === 0 ? 'job_done' : exitCode === 2 ? 'job_needs_review' : 'job_failed', job: job.name, exitCode, ms: Date.now() - startedAt });
     await pause(job.everyMs);
   }
 }
