@@ -106,12 +106,16 @@ Les sauvegardes et les anciennes images ne sont jamais supprimées automatiqueme
 
 Mesures faites dans GitHub Actions le 12/12/2026, avec les limites de `compose.yml` et sans échange (`memswap_limit` = `mem_limit`).
 
-| Conteneur | Limite | Au repos | Pic, 50 utilisateurs simulés |
+| Conteneur | Limite | Au repos | Pic |
 |---|---|---|---|
-| `tender360-web` | 512 Mio | 66 Mio | 186 Mio |
-| `tender360-demo-db` | 256 Mio | 29 Mio | 113 Mio |
-| `tender360-demo-worker` | 192 Mio | 32 Mio | 57 Mio |
-| **Total** | **960 Mio** | **127 Mio** | **356 Mio** |
+| `tender360-web` | 512 Mio | 77 Mio | 186 Mio (50 utilisateurs simulés) |
+| `tender360-demo-db` | 256 Mio | 47 Mio | 141 Mio (collecte) |
+| `tender360-demo-worker` | 192 Mio | 26 Mio | 57 Mio |
+| `tender360-demo-documents` | 384 Mio | 53 Mio | 124 Mio (trois dossiers) |
+| `tender360-demo-render` | 700 Mio | 8 Mio | 102 Mio (trois dossiers), 269 Mio (mémoire de 160 000 caractères) |
+| **Total** | **2 044 Mio** | **211 Mio** | **610 Mio**, ou 777 Mio avec ce très long mémoire |
+
+Le total des pics suppose qu'ils tombent tous en même temps. Les pics des deux derniers viennent des essais de `docs/DOCUMENT_FACTORY.md`.
 
 Une tâche ponctuelle (`migrate`, `accounts`, `collect`) ajoute 384 Mio au plus, le temps de son exécution.
 
@@ -119,20 +123,21 @@ Une tâche ponctuelle (`migrate`, `accounts`, `collect`) ajoute 384 Mio au plus,
 |---|---|
 | Image web | 845 Mo |
 | Image des tâches et du worker | 1,94 Go |
-| Les deux ensemble, couches communes comptées une fois | 2,42 Go |
-| Archive à importer, à supprimer ensuite | 0,5 Go |
-| Base après collecte de 409 avis réels | 51 Mo |
-| Une sauvegarde (base et coffre presque vide) | 0,24 Mo, 0,5 s |
+| Image du moteur PDF | 477 Mo |
+| Les trois ensemble, couches communes comptées une fois | 2,9 Go |
+| Archive à importer, à supprimer ensuite | 0,65 Go |
+| Base après collecte de 9 761 avis réels | 82 Mo |
+| Une sauvegarde (base et coffre presque vide) | 2 Mo, 0,7 s |
 
-`postgres:16` s'ajoute (667 Mo) s'il n'est pas déjà sur le serveur. Prévoyez 3 Go libres pour l'installation, et jusqu'à autant pour garder la version précédente, nécessaire à `rollback` (moins si les dépendances n'ont pas changé).
+`postgres:16` s'ajoute (667 Mo) s'il n'est pas déjà sur le serveur. Prévoyez 4 Go libres pour l'installation, et jusqu'à autant pour garder la version précédente, nécessaire à `rollback` (moins si les dépendances n'ont pas changé).
 
 ### Lecture des PDF et modèle d'IA
 
 | Configuration | Pic total |
 |---|---|
-| Saisie manuelle des exigences (installée) | 356 Mio |
-| Avec un lecteur de PDF, sans modèle (recommandée, service à ajouter) | 706 Mio |
-| Avec la Gateway et Ollama en permanence (déconseillée) | 2,0 Gio |
+| Saisie manuelle des exigences (installée) | 610 Mio |
+| Avec un lecteur de PDF, sans modèle (recommandée, service à ajouter) | 960 Mio |
+| Avec la Gateway et Ollama en permanence (déconseillée) | 2,3 Gio |
 
 Le lecteur est une instance de la DSIG AI Gateway propre à Tender360. `/v1/documents/extract` y fonctionne sans Ollama, sans base et sans Valkey. Essai du 12/12 avec des PDF fictifs, un processeur, 512 Mio sans échange et aucun réseau : 84 Mio au repos, 350 Mio au plus.
 
@@ -145,6 +150,13 @@ Le lecteur est une instance de la DSIG AI Gateway propre à Tender360. `/v1/docu
 `OMP_THREAD_LIMIT=1` est indispensable : sans ce réglage, les 5 pages scannées ont échoué après 146 s. La Gateway abandonne après 180 s : envoyez un DAO scanné par parties de 20 pages au plus.
 
 Avec `ENABLE_DAO_AI=false`, les exigences sont repérées par mots-clés puis validées à la main. Pour montrer le modèle (`qwen3:0.6b` : Ollama 1 419 Mio et Gateway 310 Mio au plus), lancez l'analyse avant la présentation, puis arrêtez Ollama : les résultats sont enregistrés en base.
+
+## Production des documents
+
+Un dossier complet est prêt en 4 à 5 secondes dans GitHub Actions. Une seule demande est traitée à la fois.
+
+- Worker arrêté proprement (`stop`, mise à jour) : la demande revient en attente et repart dès le redémarrage.
+- Worker tué (coupure, manque de mémoire) : la demande repart seule après 3 minutes, à la fin de son bail. Essai : 184 s.
 
 ## Tentatives de connexion
 
