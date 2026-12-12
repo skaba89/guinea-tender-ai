@@ -1,6 +1,6 @@
 // Proves the production of documents on a DISPOSABLE demonstration (demo.yml). Never run it
 // on an installed one: it adds fictitious work to the company and stops containers.
-//   bun deploy/demo/document-check.ts <origin> <accounts/member.txt> <notice id> <output directory>
+//   bun deploy/demo/document-check.ts <origin> <accounts/member.txt> <output directory>
 // Through the public address: bid, memoir, offer and vault file, then one complete dossier
 // downloaded normally, one after a clean stop of the worker, one after it was killed.
 import { createHash } from 'node:crypto';
@@ -10,8 +10,8 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { readAccount } from './account';
 
-const [origin, accountFile, observationId, output] = process.argv.slice(2);
-if (process.env.DEMO_DISPOSABLE !== 'true' || !output) throw Error('usage: DEMO_DISPOSABLE=true document-check.ts <origin> <account file> <notice id> <output directory>');
+const [origin, accountFile, output] = process.argv.slice(2);
+if (process.env.DEMO_DISPOSABLE !== 'true' || !output) throw Error('usage: DEMO_DISPOSABLE=true document-check.ts <origin> <account file> <output directory>');
 const worker = 'tender360-demo-tender360-demo-documents-1';
 const docker = (...args: string[]) => execFileSync('docker', args, { stdio: ['ignore', 'pipe', 'inherit'] }).toString().trim();
 function check(name: string, ok: boolean) { if (!ok) throw Error(`FAILED ${name}`); console.log(`ok     ${name}`); }
@@ -25,7 +25,12 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
   return response.json() as Promise<T>;
 }
 await call('/api/auth/login', readAccount(accountFile).credentials());
-const companyId = docker('exec', 'tender360-demo-tender360-demo-db-1', 'psql', '-qAt', '-U', 'tender360_owner', '-d', 'tender360', '-c', 'SELECT id FROM "Company"');
+const sql = (query: string) => docker('exec', 'tender360-demo-tender360-demo-db-1', 'psql', '-qAt', '-U', 'tender360_owner', '-d', 'tender360', '-c', query);
+const companyId = sql('SELECT id FROM "Company"');
+// A fictitious open notice: this test must not depend on the notices collected that day.
+const now = Date.now(), observationId = 'document-check', sourceId = 'fictitious', externalReference = 'FICTIF-0001';
+const payload = { sourceId, externalReference, title: '[Fictif] Avis de controle', issuer: 'Acheteur fictif', sourceUrl: 'https://example.invalid/avis', country: 'GN', fetchedAt: new Date(now).toISOString(), publishedAt: null, deadlineAt: new Date(now + 30 * 86400000).toISOString(), status: 'open', provenance: 'verified_source' };
+sql(`INSERT INTO "TenderObservationVersion" (id, identity, fingerprint, "sourceId", "externalReference", provenance, "payloadJson", "fetchedAt") VALUES ('${observationId}', '${JSON.stringify([sourceId, externalReference])}', 'f', '${sourceId}', '${externalReference}', 'verified_source', '${JSON.stringify(payload)}', now())`);
 
 const { id: bidDraftId } = await call<{ id: string }>('/api/bids/drafts', { companyId, title: '[Fictif] Dossier de contrôle', observationId });
 await call('/api/memoir/save', { companyId, bidDraftId, sectionKey: 'methodology', body: 'Texte fictif : réunion de lancement, puis comité de suivi.', citations: [], expectedVersion: 0, origin: 'manual' });
