@@ -17,6 +17,8 @@ const jobs: Job[] = [
   { name: 'collection', enabled: on('ENABLE_PUBLISHER_COLLECTION'), everyMs: 6 * 3600_000, command: ['bun', 'scripts/collect-publishers.ts'] },
   // Also needs WORKER_DATABASE_URL, APP_ORIGIN and the settings of each channel (docs/P08_NOTIFICATION_PROVIDERS.md).
   { name: 'notifications', enabled: on('NOTIFICATION_EMAIL_ENABLED') || on('NOTIFICATION_WHATSAPP_ENABLED'), everyMs: 5 * 60_000, command: ['bun', 'scripts/notification-worker.ts'] },
+  // Also needs WORKER_DATABASE_URL (docs/P10_PAYMENT_PROVIDERS.md).
+  { name: 'payments', enabled: on('ENABLE_PAYMENT_RECONCILIATION'), everyMs: 5 * 60_000, command: ['bun', 'scripts/payment-worker.ts'] },
 ];
 
 const heartbeatFile = join(tmpdir(), 'tender360-worker-heartbeat');
