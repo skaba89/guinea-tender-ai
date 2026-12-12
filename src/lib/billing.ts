@@ -3,6 +3,7 @@ import type { PrismaClient } from '@prisma/client';
 import { recordAudit } from './audit-log';
 import { readPriceList, type PlanName } from './billing-prices';
 import { HttpError } from './tenant-route';
+import { sandboxAllowed } from './payment-provider';
 import { withTenant } from './tenant-scope';
 
 const MAX_OPEN_INVOICES = 3;
@@ -15,7 +16,8 @@ function priceList() {
 export function getBilling(db: PrismaClient, userId: string, companyId: string) {
   return withTenant(db, userId, companyId, 'billing:manage', async tx => ({
     prices: priceList(),
-    invoices: await tx.invoice.findMany({ where: { companyId }, orderBy: { createdAt: 'desc' }, take: 100, select: invoiceFields }),
+    sandbox: sandboxAllowed(),
+    invoices: await tx.invoice.findMany({ where: { companyId }, orderBy: { createdAt: 'desc' }, take: 100, select: { ...invoiceFields, transactions: { orderBy: { createdAt: 'desc' }, take: 1, select: { provider: true, providerReference: true, status: true } } } }),
   }));
 }
 
@@ -32,6 +34,10 @@ export function requestRenewal(db: PrismaClient, userId: string, input: { compan
 
     // Two identical requests at the same instant wait for each other on this row.
     await tx.company.update({ where: { id: companyId }, data: { updatedAt: now } });
+    // Both cases need a person: the payment worker would not change the subscription either.
+    const current = await tx.companySubscription.findUnique({ where: { companyId } });
+    if (current?.status === 'suspended') throw new HttpError(409, 'L’abonnement est suspendu. Contactez DSIG Consulting.');
+    if (current?.status === 'active' && current.validUntil > now && current.plan !== plan) throw new HttpError(409, 'Un changement de formule en cours d’abonnement se fait auprès de DSIG Consulting.');
     const open = await tx.invoice.findMany({ where: { companyId, status: 'open', dueOn: { gte: now.toISOString().slice(0, 10) } }, select: { plan: true, months: true, number: true } });
     const same = open.find(invoice => invoice.plan === plan && invoice.months === months);
     if (same) throw new HttpError(409, `La facture ${same.number} est déjà ouverte pour cette formule.`);
