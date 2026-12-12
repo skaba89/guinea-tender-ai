@@ -56,6 +56,7 @@ services:
       VAULT_STORAGE_ROOT: /data/vault
       VAULT_KEYS: demo:${DEMO_VAULT_KEY:?}
       VAULT_CURRENT_KEY: demo
+      DOCUMENT_FACTORY_ROOT: /data/documents
       # Every real provider stays off: no key is given, and the switches say no.
       ENABLE_DAO_AI: "false"
       ENABLE_DAO_GATEWAY_OCR: "false"
@@ -63,7 +64,7 @@ services:
       ENABLE_DSIG_WRITING_PREVIEW: "false"
       NOTIFICATION_EMAIL_ENABLED: "false"
       NOTIFICATION_WHATSAPP_ENABLED: "false"
-    volumes: ["vault:/data/vault"]
+    volumes: ["vault:/data/vault", "documents:/data/documents"]
     networks:
       data:
       edge: { aliases: [tender360-web] }
@@ -97,6 +98,58 @@ services:
       interval: 30s
       timeout: 10s
       retries: 4
+
+  # Turns HTML into PDF. No network, no database, no key: only the exchange directory.
+  # The web server, this engine and the next service run as the same user (1000): the
+  # files they share are private to it.
+  tender360-demo-render:
+    <<: *service
+    image: tender360-demo-render:${TENDER360_RELEASE:?}
+    user: "1000:1000"
+    command: ["/app/render-service.py", "/data/exchange"]
+    network_mode: none
+    read_only: true
+    tmpfs: ["/tmp:size=64m,noexec,nosuid"]
+    pids_limit: 64
+    cpus: 1
+    volumes: ["exchange:/data/exchange"]
+    mem_limit: 700m
+    memswap_limit: 700m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(time.time()-os.stat('/data/exchange/out/alive').st_mtime > 60)"]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+
+  # Assembles the documents asked for in the workspace (docs/DOCUMENT_FACTORY.md).
+  tender360-demo-documents:
+    <<: *service
+    image: tender360-demo-jobs:${TENDER360_RELEASE:?}
+    user: "1000:1000"
+    command: ["bun", "scripts/document-worker.ts"]
+    environment:
+      WORKER_DATABASE_URL: postgresql://tender360_jobs:${DEMO_WORKER_PASSWORD:?}@tender360-demo-db:5432/tender360?connection_limit=3
+      VAULT_STORAGE_ROOT: /data/vault
+      VAULT_KEYS: demo:${DEMO_VAULT_KEY:?}
+      VAULT_CURRENT_KEY: demo
+      DOCUMENT_FACTORY_ROOT: /data/documents
+      RENDER_EXCHANGE_ROOT: /data/exchange
+    read_only: true
+    tmpfs: ["/tmp:size=64m,noexec,nosuid"]
+    volumes: ["vault:/data/vault:ro", "documents:/data/documents", "exchange:/data/exchange"]
+    networks: [data]
+    mem_limit: 384m
+    memswap_limit: 384m
+    healthcheck:
+      # Dated every 15 seconds while the worker can read the queue.
+      test: ["CMD-SHELL", "find /data/documents/.worker-alive -newermt '-60 seconds' | grep -q ."]
+      interval: 15s
+      timeout: 5s
+      retries: 4
+    depends_on:
+      # The web image gives the empty "documents" volume its owner.
+      tender360-web: { condition: service_healthy }
+      tender360-demo-render: { condition: service_healthy }
 
   # Tasks: run once by demo.sh, never started by "up".
   migrate:
@@ -150,3 +203,6 @@ networks:
 volumes:
   pgdata:
   vault:
+  documents:
+  # In memory: the texts sent to the PDF engine never reach the disk.
+  exchange: { driver_opts: { type: tmpfs, device: tmpfs, o: "size=128m,uid=1000,gid=1000,mode=0700" } }

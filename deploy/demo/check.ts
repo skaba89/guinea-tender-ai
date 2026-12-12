@@ -1,12 +1,11 @@
 // Checks a running demonstration from outside, through its public address.
 //   bun deploy/demo/check.ts https://host ~/tender360-demo/accounts/owner.txt
 // Uses one of the 5 sign-ins allowed per account and network in 10 minutes.
-import { readFileSync } from 'node:fs';
-import { totpCode } from '../../src/lib/totp';
+import { readAccount } from './account';
 
 const [origin, accountFile] = process.argv.slice(2);
 if (!origin || !accountFile) throw Error('usage: check.ts <origin> <account file>');
-const [email, password, enrollment] = readFileSync(accountFile, 'utf8').split('\n');
+const account = readAccount(accountFile);
 const failures: string[] = [];
 function check(name: string, ok: boolean) { console.log(`${ok ? 'ok    ' : 'FAILED'} ${name}`); if (!ok) failures.push(name); }
 const get = (path: string, cookie = '') => fetch(origin + path, { redirect: 'manual', headers: { cookie } });
@@ -24,7 +23,7 @@ check('former demonstration routes absent', (await Promise.all(['/api/seed', '/a
 
 const signIn = (from: string) => fetch(origin + '/api/auth/login', {
   method: 'POST', headers: { origin: from, 'content-type': 'application/json' },
-  body: JSON.stringify({ email, password, code: totpCode(base32(new URL(enrollment).searchParams.get('secret')!), Math.floor(Date.now() / 30000)) }),
+  body: JSON.stringify(account.credentials()),
 });
 check('sign-in refused from another site', (await signIn('https://example.invalid')).status === 403);
 const login = await signIn(origin);
@@ -37,9 +36,3 @@ check('fictitious company visible', companies.includes('(fictive)'));
 await fetch(origin + '/api/auth/logout', { method: 'POST', headers: { origin, cookie } });
 check('signing out ends the session', (await get('/api/companies', cookie)).status === 401);
 if (failures.length) process.exit(1);
-
-function base32(text: string) {
-  let bits = '';
-  for (const char of text.replace(/=+$/, '')) bits += 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(char).toString(2).padStart(5, '0');
-  return Buffer.from(bits.match(/.{8}/g)!.map(byte => parseInt(byte, 2)));
-}

@@ -1,6 +1,7 @@
 **
 !scripts/
 !scripts/render-proposal-pdf.py
+!scripts/render-service.py
 !scripts/extract-dao-pdf.py
 !scripts/ocr-dao-page.py
 !scripts/process-dao-pdf.py

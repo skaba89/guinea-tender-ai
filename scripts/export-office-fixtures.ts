@@ -1,13 +1,15 @@
 import {mkdirSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {compileProposalDraft} from '../src/lib/proposal-draft';
-import {renderProposalDocx} from '../src/lib/proposal-docx';
-import {renderFinancialXlsx} from '../src/lib/financial-xlsx';
+import {complianceWorkbook,memoirDocument} from '../src/lib/document-factory/documents';
+import {renderDocx} from '../src/lib/document-factory/docx';
+import {dossierFixture} from './dossier-fixture';
 import {renderPriceSchedule} from '../src/lib/bpu-dqe';
 const dir=process.argv[2];if(!dir)throw Error('Fixture directory required');mkdirSync(dir,{recursive:true});
-const draft=compileProposalDraft([{id:'R1',title:'Expérience',contentIds:['E1','E2']}],[{id:'E1',text:'Équipe & expérience <validée>',approved:true}]);
-writeFileSync(join(dir,'proposal.docx'),renderProposalDocx('Offre pilote',draft));
-writeFileSync(join(dir,'financial.xlsx'),renderFinancialXlsx('GNF',[{id:'=1+1',quantity:2,unitPriceMinor:100,unitCostMinor:73}]));
+const input = dossierFixture(false);
+input.sections[0].title = 'Équipe & expérience <validée>';
+input.requirements[0].title = '=1+1';
+writeFileSync(join(dir, 'proposal.docx'), renderDocx(memoirDocument(input)));
+writeFileSync(join(dir, 'compliance.xlsx'), complianceWorkbook(input));
 const schedule = {
   companyName: 'Entreprise de démonstration', title: 'Réseau informatique du siège', tenderTitle: 'Fourniture et installation du réseau informatique', currency: 'GNF', version: 3, issuedOn: '2026-12-12', validated: false, discountBasisPoints: 250,
   taxes: [{ id: 't1', label: 'Taxe de démonstration', rateBasisPoints: 1800 }, { id: 't2', label: 'Contribution de démonstration', rateBasisPoints: 75 }],

@@ -13,7 +13,7 @@ compose() { docker compose --env-file "$env_file" -f "$here/compose.yml" "$@"; }
 task() { compose run --rm -T "$@"; }
 use_release() {
   [[ "$1" =~ ^[0-9a-f]{40}$ ]] || die 'a full commit SHA is required'
-  docker image inspect "tender360-demo-web:$1" "tender360-demo-jobs:$1" >/dev/null 2>&1 || die "images of $1 not found: run $0 build on that commit"
+  docker image inspect "tender360-demo-web:$1" "tender360-demo-jobs:$1" "tender360-demo-render:$1" >/dev/null 2>&1 || die "images of $1 not found: run $0 build on that commit"
   export TENDER360_RELEASE=$1
 }
 current_release() { [ -f "$DEMO_HOME/release" ] || die 'nothing deployed yet'; use_release "$(cat "$DEMO_HOME/release")"; }
@@ -21,7 +21,7 @@ record_release() {
   if [ -f "$DEMO_HOME/release" ] && [ "$(cat "$DEMO_HOME/release")" != "$1" ]; then cp "$DEMO_HOME/release" "$DEMO_HOME/previous-release"; fi
   echo "$1" > "$DEMO_HOME/release"
 }
-start() { compose up -d --no-build --wait --wait-timeout 180 tender360-web tender360-demo-worker; }
+start() { compose up -d --no-build --wait --wait-timeout 180 tender360-web tender360-demo-worker tender360-demo-render tender360-demo-documents; }
 backup() {
   local dir; dir=$DEMO_HOME/backups/$(date -u +%Y%m%dT%H%M%SZ)
   (umask 077; mkdir -p "$dir")
@@ -51,11 +51,12 @@ case "$command" in
     for target in jobs:jobs runtime:web; do
       nice -n 15 docker build --target "${target%%:*}" --label "org.opencontainers.image.revision=$sha" -t "tender360-demo-${target##*:}:$sha" -f "$repo/deploy/app/Dockerfile" "$repo"
     done
+    nice -n 15 docker build --label "org.opencontainers.image.revision=$sha" -t "tender360-demo-render:$sha" -f "$repo/deploy/document-worker/Dockerfile" "$repo"
     echo "Built $sha" ;;
   export) # export <file>: the images of the current commit, to install them on another machine
     file=${1:-}; [ -n "$file" ] && [ ! -e "$file" ] || die 'usage: demo.sh export <new file.tar.gz>'
     use_release "$(git -C "$repo" rev-parse HEAD)"
-    docker save "tender360-demo-web:$TENDER360_RELEASE" "tender360-demo-jobs:$TENDER360_RELEASE" | gzip > "$file.partial"
+    docker save "tender360-demo-web:$TENDER360_RELEASE" "tender360-demo-jobs:$TENDER360_RELEASE" "tender360-demo-render:$TENDER360_RELEASE" | gzip > "$file.partial"
     mv "$file.partial" "$file"; echo "Images of $TENDER360_RELEASE written to $file" ;;
   import) # import <file>: spares this machine the build
     [ -f "${1:-}" ] || die 'usage: demo.sh import <file.tar.gz>'
@@ -78,16 +79,16 @@ case "$command" in
     dir=${1:-}; [ -f "$dir/database.dump" ] && [ -f "$dir/vault.tar" ] || die 'usage: demo.sh restore <backup directory>'
     use_release "$(cat "$dir/release")"
     compose up -d --no-build --wait --wait-timeout 120 tender360-demo-db
-    compose stop tender360-web tender360-demo-worker
+    compose stop tender360-web tender360-demo-worker tender360-demo-documents
     compose exec -T tender360-demo-db pg_restore --single-transaction --exit-on-error --clean --if-exists -U tender360_owner -d tender360 < "$dir/database.dump"
     docker run --rm -i --network none --memory 128m -v tender360-demo_vault:/vault postgres:16 sh -c 'find /vault -mindepth 1 -delete && tar -C /vault -xpf -' < "$dir/vault.tar"
     start; record_release "$TENDER360_RELEASE"
     echo "Restored $dir" ;;
   reset) # erases the work done in the demonstration company; keeps accounts and notices
     current_release; backup
-    compose stop tender360-web
+    compose stop tender360-web tender360-demo-documents
     if ! compose exec -T tender360-demo-db psql -q -U tender360_owner -d tender360 < "$here/reset.sql"; then start; die 'reset refused'; fi
-    docker run --rm --network none --memory 128m -v tender360-demo_vault:/vault postgres:16 find /vault -mindepth 1 -delete
+    docker run --rm --network none --memory 128m -v tender360-demo_vault:/vault -v tender360-demo_documents:/documents postgres:16 find /vault /documents -mindepth 1 -delete
     task accounts; start ;;
   status) current_release; echo "Release $TENDER360_RELEASE"; compose ps --format 'table {{.Service}}\t{{.Status}}'
     docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}\t{{.CPUPerc}}' $(compose ps -q)

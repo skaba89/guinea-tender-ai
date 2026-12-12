@@ -32,7 +32,7 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 COPY --from=build --chown=bun:bun /app/.next/standalone/ ./
 COPY --from=build --chown=bun:bun /app/node_modules/.prisma/ ./node_modules/.prisma/
 # A named volume mounted here takes this owner.
-RUN mkdir -p /data/vault && chown bun:bun /data/vault && chmod 700 /data/vault
+RUN mkdir -p /data/vault /data/documents && chown bun:bun /data/vault /data/documents && chmod 700 /data/vault /data/documents
 USER bun
 EXPOSE 3000
 CMD ["node", "server.js"]
