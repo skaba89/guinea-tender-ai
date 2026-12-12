@@ -32,6 +32,10 @@ const now = Date.now(), observationId = 'document-check', sourceId = 'fictitious
 const payload = { sourceId, externalReference, title: '[Fictif] Avis de controle', issuer: 'Acheteur fictif', sourceUrl: 'https://example.invalid/avis', country: 'GN', fetchedAt: new Date(now).toISOString(), publishedAt: null, deadlineAt: new Date(now + 30 * 86400000).toISOString(), status: 'open', provenance: 'verified_source' };
 sql(`INSERT INTO "TenderObservationVersion" (id, identity, fingerprint, "sourceId", "externalReference", provenance, "payloadJson", "fetchedAt") VALUES ('${observationId}', '${JSON.stringify([sourceId, externalReference])}', 'f', '${sourceId}', '${externalReference}', 'verified_source', '${JSON.stringify(payload)}', now())`);
 
+for (const name of ['first', 'second', 'third']) {
+  const started = performance.now(), { items } = await call<{ items: unknown[] }>(`/api/opportunities?companyId=${companyId}`);
+  console.log(`       opportunities, ${name} request: ${Math.round(performance.now() - started)} ms, ${items.length} on the page, ${sql('SELECT count(*) FROM "TenderObservationVersion"')} notices stored`);
+}
 const { id: bidDraftId } = await call<{ id: string }>('/api/bids/drafts', { companyId, title: '[Fictif] Dossier de contrôle', observationId });
 await call('/api/memoir/save', { companyId, bidDraftId, sectionKey: 'methodology', body: 'Texte fictif : réunion de lancement, puis comité de suivi.', citations: [], expectedVersion: 0, origin: 'manual' });
 const { id: offerId } = await call<{ id: string }>('/api/finance/offers', { companyId, title: '[Fictif] Offre de contrôle', currency: 'GNF', bidDraftId, discountBasisPoints: 0, taxRuleIds: [], unitCosts: { one: '7654321' },
