@@ -20,12 +20,12 @@ SELECT grantee, table_name, privilege_type FROM information_schema.role_table_gr
 SQL
 
 # The fingerprint and the dump must describe the same moment.
-compose stop -t 20 app worker >/dev/null 2>&1
+compose stop -t 20 app worker documents >/dev/null 2>&1
 t0=$(ms)
 compose exec -T db pg_dump -U tender360_owner -d tender360 --format=custom > "$work/rec.dump"
 t1=$(ms)
 compose exec -T db psql -qAt -U tender360_owner -d tender360 < "$work/fingerprint.sql" > "$work/source.txt"
-compose start app worker >/dev/null 2>&1
+compose start app worker documents >/dev/null 2>&1
 
 docker run -d --name "$target" --network none --memory 512m -e POSTGRES_USER=tender360_owner -e POSTGRES_PASSWORD=unused -e POSTGRES_DB=tender360 postgres:16 >/dev/null
 # The image starts a temporary server first: wait for the final one, which is process 1.

@@ -67,8 +67,9 @@ services:
       VAULT_STORAGE_ROOT: /data/vault
       VAULT_KEYS: rec:${REC_VAULT_KEY:?}
       VAULT_CURRENT_KEY: rec
+      DOCUMENT_FACTORY_ROOT: /data/documents
       ENABLE_DAO_AI: "false"
-    volumes: ["vault:/data/vault"]
+    volumes: ["vault:/data/vault", "documents:/data/documents"]
     ports: ["127.0.0.1:${REC_APP_PORT:-3302}:3000"]
     mem_limit: 1g
     depends_on:
@@ -98,6 +99,49 @@ services:
       timeout: 5s
       retries: 6
 
+  # PDF engine and document worker, confined as in deploy/demo/compose.yml.
+  render:
+    <<: *restricted
+    build: { context: ../.., dockerfile: deploy/document-worker/Dockerfile }
+    image: tender360-render:rec
+    user: "1000:1000"
+    command: ["/app/render-service.py", "/data/exchange"]
+    network_mode: none
+    read_only: true
+    tmpfs: ["/tmp:size=64m,noexec,nosuid"]
+    volumes: ["exchange:/data/exchange"]
+    mem_limit: 700m
+    memswap_limit: 700m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,sys,time; sys.exit(time.time()-os.stat('/data/exchange/out/alive').st_mtime > 60)"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+
+  documents:
+    <<: *restricted
+    image: tender360-jobs:rec
+    user: "1000:1000"
+    command: ["bun", "scripts/document-worker.ts"]
+    environment:
+      WORKER_DATABASE_URL: postgresql://tender360_jobs:${REC_WORKER_PASSWORD:?}@db:5432/tender360
+      VAULT_STORAGE_ROOT: /data/vault
+      VAULT_KEYS: rec:${REC_VAULT_KEY:?}
+      VAULT_CURRENT_KEY: rec
+      DOCUMENT_FACTORY_ROOT: /data/documents
+      RENDER_EXCHANGE_ROOT: /data/exchange
+    read_only: true
+    tmpfs: ["/tmp:size=64m,noexec,nosuid"]
+    volumes: ["vault:/data/vault:ro", "documents:/data/documents", "exchange:/data/exchange"]
+    mem_limit: 384m
+    memswap_limit: 384m
+    depends_on:
+      # The web image gives the empty "documents" volume its owner.
+      app: { condition: service_healthy }
+      render: { condition: service_healthy }
+
 volumes:
   pgdata:
   vault:
+  documents:
+  exchange: { driver_opts: { type: tmpfs, device: tmpfs, o: "size=128m,uid=1000,gid=1000,mode=0700" } }
