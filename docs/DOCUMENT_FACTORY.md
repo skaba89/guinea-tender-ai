@@ -7,7 +7,7 @@
 | Processus | Rôle | Accès |
 |---|---|---|
 | Application web | vérifie les droits, fige le contenu, inscrit la demande dans `DocumentJob` | base (rôle web), fichiers produits en lecture |
-| Worker (`deploy/document-worker/Dockerfile.queue`) | prend les demandes une à une, assemble, chiffre le résultat | base (`WORKER_DATABASE_URL`), coffre en lecture, fichiers produits, dossier d'échange |
+| Worker (`scripts/document-worker.ts`, image des tâches de l'application) | prend les demandes une à une, assemble, chiffre le résultat | base (`WORKER_DATABASE_URL`), coffre en lecture, fichiers produits, dossier d'échange |
 | Moteur PDF (`deploy/document-worker/Dockerfile`) | transforme un HTML en PDF | dossier d'échange seulement : ni réseau, ni base, ni clé |
 
 Le worker ne reçoit pas le socket Docker : il dépose `in/<id>.html` dans le dossier d'échange et attend `out/<id>.pdf` ou `out/<id>.err`. Chaque fichier est publié par renommage, donc jamais lu à moitié. Le moteur actualise `out/alive` ; s'il se tait, la demande échoue avec un message clair. Chaque rendu s'exécute dans un sous-processus limité en mémoire et en temps. Les textes sont effacés du dossier d'échange après chaque rendu : placez-le sur un volume `tmpfs`.
@@ -27,19 +27,20 @@ Application web et worker : `VAULT_STORAGE_ROOT`, `VAULT_KEYS`, `VAULT_CURRENT_K
 
 ```
 docker build -f deploy/document-worker/Dockerfile -t tender360-render .
-docker build -f deploy/document-worker/Dockerfile.queue -t tender360-document-worker .
 
-docker run -d --name render --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+docker run -d --name render --user 1000:1000 --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
   --memory 700m --memory-swap 700m --cpus 1 --pids-limit 64 --tmpfs /tmp:rw,noexec,nosuid,size=64m \
-  -v <échange>:/exchange tender360-render /app/render-service.py /exchange
+  -v <échange>:/data/exchange tender360-render /app/render-service.py /data/exchange
 
-docker run -d --name document-worker --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m --cpus 1 \
-  -e WORKER_DATABASE_URL -e VAULT_STORAGE_ROOT=/vault -e VAULT_KEYS -e VAULT_CURRENT_KEY \
-  -e DOCUMENT_FACTORY_ROOT=/documents -e RENDER_EXCHANGE_ROOT=/exchange \
-  -v <coffre>:/vault:ro -v <documents>:/documents -v <échange>:/exchange tender360-document-worker
+# image « jobs » de deploy/app/Dockerfile
+docker run -d --name document-worker --user 1000:1000 --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges \
+  --memory 384m --memory-swap 384m \
+  -e WORKER_DATABASE_URL -e VAULT_STORAGE_ROOT=/data/vault -e VAULT_KEYS -e VAULT_CURRENT_KEY \
+  -e DOCUMENT_FACTORY_ROOT=/data/documents -e RENDER_EXCHANGE_ROOT=/data/exchange \
+  -v <coffre>:/data/vault:ro -v <documents>:/data/documents -v <échange>:/data/exchange tender360-jobs bun scripts/document-worker.ts
 ```
 
-Le worker et le moteur PDF s'exécutent sous l'utilisateur 10001, propriétaire du dossier d'échange. L'application web doit pouvoir lire `DOCUMENT_FACTORY_ROOT`, et le worker lire `VAULT_STORAGE_ROOT` : donnez-leur le même propriétaire.
+Application web, worker et moteur PDF s'exécutent sous le même utilisateur (1000) : les fichiers privés sont en mode 0600, les dossiers en 0700. Les volumes doivent lui appartenir.
 
 ## Mémoire du moteur PDF
 

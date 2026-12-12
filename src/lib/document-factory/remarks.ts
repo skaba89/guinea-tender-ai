@@ -10,6 +10,8 @@ export function remarks({ bid, sections, missingSections, requirements }: Prepar
     ...(claims ? [`Mémoire : ${claims} affirmation(s) sans source, listée(s) ci-dessous.`] : []),
     ...(requirements.total === 0 ? ['Aucune exigence du DAO : pas de matrice de conformité.'] : []),
     ...(requirements.total > requirements.validated ? [`${requirements.total - requirements.validated} exigence(s) non relue(s).`] : []),
+    ...(requirements.unmet ? [`${requirements.unmet} exigence(s) non conforme(s).`] : []),
+    ...(requirements.undecided ? [`Conformité à déterminer pour ${requirements.undecided} exigence(s).`] : []),
     ...(requirements.unanswered ? [`${requirements.unanswered} exigence(s) non citée(s) dans le mémoire.`] : []),
     ...(offerStatus === undefined ? ['Aucune offre financière choisie.'] : offerStatus === 'validated' ? [] : ['Offre financière encore en brouillon : l’offre, le BPU, le DQE et la lettre porteront la mention « Brouillon ».']),
   ];

@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { AlertTriangle, CheckCircle2, FileArchive, FileSpreadsheet, FileText, Loader2 } from 'lucide-react';
+import Link from 'next/link';
+import { AlertTriangle, CheckCircle2, FileArchive, FileSpreadsheet, FileText, Loader2, PenLine } from 'lucide-react';
 import type { Preparation } from '@/components/documents/types';
 import { NativeSelect } from '@/components/native-select';
 import { Button } from '@/components/ui/button';
@@ -90,7 +91,7 @@ export function PreparationForm({ companyId, preparation, onRequested }: { compa
       </Panel>
 
       <div className="space-y-6">
-        <Panel title="Points à vérifier">
+        <Panel title="Points à vérifier" actions={<Button asChild size="sm" variant="outline"><Link href={`/workspace/memoir?draft=${encodeURIComponent(bid.id)}`}><PenLine aria-hidden="true" />Ouvrir le mémoire</Link></Button>}>
           {points.length === 0
             ? <p className="flex items-start gap-2 text-sm"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700" aria-hidden="true" />Aucun point relevé automatiquement. La relecture humaine reste nécessaire.</p>
             : <ul className="space-y-2 text-sm">{points.map(point => <li key={point} className="flex items-start gap-2"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden="true" /><span>{point}</span></li>)}</ul>}

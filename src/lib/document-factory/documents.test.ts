@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { dossierFixture, pieceBytes } from '../../../scripts/dossier-fixture';
 import { unzip } from '../bpu-dqe.test';
-import { complianceWorkbook, letterDocument, memoirDocument, offerDocument, pointsToCheck } from './documents';
+import { complianceDocument, complianceWorkbook, letterDocument, memoirDocument, offerDocument, pointsToCheck } from './documents';
 import { renderDocx } from './docx';
 import { renderHtml } from './html';
 import { factoryInputSchema } from './input';
@@ -77,6 +77,19 @@ test('formula-like requirements stay text in the workbook', () => {
   expect(sheet).not.toContain('<f>');
 });
 
+test('the matrix shows the recorded decision and its evidence, and stays a draft while one is missing', () => {
+  const input = dossierFixture(true), cells = () => unzip(complianceWorkbook(input))['xl/worksheets/sheet1.xml'];
+  expect(complianceDocument(input).draft).toBeNull();
+  expect(cells()).toContain('Justificatif : Quitus fiscal 4e trimestre');
+  input.requirements[0].compliance = 'unmet';
+  input.requirements[1].compliance = 'unknown';
+  expect(complianceDocument(input).draft).toContain('conformité à déterminer pour 1 exigence');
+  expect(cells()).toContain('Non conforme');
+  expect(pointsToCheck(input).join()).toContain('(page 12) : non conforme');
+  input.requirements[1].mandatory = 'no';
+  expect(complianceDocument(input).draft).toBeNull();
+});
+
 test('the dossier lists every file with its digest, its state and the approved version', async () => {
   for (const approved of [true, false]) {
     const { bytes, name, sha256 } = await produce('dossier_zip', dossierFixture(approved), tools), files = unzip(bytes, 'latin1'), manifest = JSON.parse(Buffer.from(files['manifest.json'], 'latin1').toString());
@@ -119,7 +132,7 @@ test('an approved bid with an unvalidated section, a missing one and a draft off
   for (const text of ['« Moyens matériels » absente', '« Méthodologie » non validée', 'Deux ingénieurs réseau.', 'encore en brouillon']) expect(files['99_Interne_a_retirer/Fiche_de_controle.pdf']).toContain(text);
 
   const shown = remarks({
-    bid: { id: 'b', title: 'B', stage: 'approved', version: 7 }, sections: [...input.sections, { title: 'Méthodologie', validated: false, unverified: [] }], missingSections: input.missingSections, requirements: { total: 1, validated: 1, unanswered: 0 }, offers: [], pieces: [],
+    bid: { id: 'b', title: 'B', stage: 'approved', version: 7 }, sections: [...input.sections, { title: 'Méthodologie', validated: false, unverified: [] }], missingSections: input.missingSections, requirements: { total: 1, validated: 1, unanswered: 0, undecided: 0, unmet: 0 }, offers: [], pieces: [],
   }, 'draft').join('\n');
   for (const text of ['absentes : Moyens matériels', 'non validées : Méthodologie', '1 affirmation(s) sans source', 'Offre financière encore en brouillon']) expect(shown).toContain(text);
 });

@@ -30,7 +30,10 @@ export const factoryInputSchema = z.object({
   missingSections: z.array(text).max(20),
   /** Written, not validated, and therefore left out of a complete dossier: named, never dropped in silence. */
   leftOutSections: z.array(text).max(100).default([]),
-  requirements: z.array(z.object({ title: text, quote: z.string().max(10_000), page: z.number().int(), mandatory: z.enum(['yes', 'no', 'unknown']), validated: z.boolean(), answeredIn: z.array(text) }).strict()).max(1000),
+  requirements: z.array(z.object({ title: text, quote: z.string().max(10_000), page: z.number().int(), mandatory: z.enum(['yes', 'no', 'unknown']), validated: z.boolean(), answeredIn: z.array(text),
+    /** The decision recorded in the compliance matrix, and the piece that supports it. The reviewer's note stays internal. */
+    compliance: z.enum(['met', 'unmet', 'unknown']).default('unknown'), evidence: text.nullable().default(null),
+  }).strict()).max(1000),
   schedule: priceScheduleSchema.nullable(),
   letter: letterSchema,
   pieces: z.array(z.object({

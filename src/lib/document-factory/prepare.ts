@@ -20,7 +20,11 @@ export type DocumentRequest = z.infer<typeof requestSchema>;
 // Only the fields a document needs; the analysis may carry more.
 const storedRequirements = z.array(z.object({
   id: z.string(), page: z.number().int(), quote: z.string(), title: z.string().optional(), mandatory: z.enum(['yes', 'no', 'unknown']).catch('unknown'), review: z.string().optional(),
+  compliance: z.enum(['met', 'unmet', 'unknown']).catch('unknown'), evidence: z.object({ label: z.string() }).nullable().catch(null),
 }));
+
+const undecided = (item: { mandatory: string; compliance: string }) => item.mandatory !== 'no' && item.compliance === 'unknown';
+const unmet = (item: { mandatory: string; compliance: string }) => item.mandatory !== 'no' && item.compliance === 'unmet';
 
 async function loadBid(tx: TenantTx, companyId: string, bidDraftId: string) {
   const bid = await tx.bidDraft.findFirst({ where: { id: bidDraftId, companyId }, include: { company: { select: { legalName: true, country: true } }, observation: { select: { payloadJson: true, externalReference: true, provenance: true } } } });
@@ -36,7 +40,7 @@ async function loadContent(tx: TenantTx, companyId: string, bidDraftId: string, 
   const all = await listSections(tx, companyId, bidDraftId), sections = validatedOnly ? await listValidatedSections(tx, companyId, bidDraftId) : all;
   const analyses = await tx.daoAnalysis.findMany({ where: { companyId, bidDraftId }, orderBy: { createdAt: 'asc' }, take: 20, select: { id: true, requirementsJson: true } });
   const requirements = analyses.flatMap(analysis => storedRequirements.parse(JSON.parse(analysis.requirementsJson)).filter(item => item.review !== 'rejected').map(item => ({
-    title: item.title ?? item.quote.slice(0, 200), quote: item.quote, page: item.page, mandatory: item.mandatory, validated: item.review === 'validated',
+    title: item.title ?? item.quote.slice(0, 200), quote: item.quote, page: item.page, mandatory: item.mandatory, validated: item.review === 'validated', compliance: item.compliance, evidence: item.evidence?.label ?? null,
     answeredIn: sections.filter(section => section.citations.some(citation => citation.source === 'dao' && citation.analysisId === analysis.id && citation.requirementId === item.id)).map(section => section.title),
   })));
   const hasText = (section: { body: string }) => section.body.trim() !== '', written = sections.filter(hasText), kept = new Set(written.map(section => section.sectionKey));
@@ -55,7 +59,7 @@ export async function readPreparation(db: PrismaClient, userId: string, companyI
     return {
       bid: { id: bid.id, title: bid.title, stage: bid.stage, version: bid.version },
       sections: sections.map(({ title, validated, unverified }) => ({ title, validated, unverified })), missingSections,
-      requirements: { total: requirements.length, validated: requirements.filter(item => item.validated).length, unanswered: requirements.filter(item => item.mandatory !== 'no' && !item.answeredIn.length).length },
+      requirements: { total: requirements.length, validated: requirements.filter(item => item.validated).length, undecided: requirements.filter(undecided).length, unmet: requirements.filter(unmet).length, unanswered: requirements.filter(item => item.mandatory !== 'no' && !item.answeredIn.length).length },
     };
   });
   const offers = await withTenant(db, userId, companyId, 'finance:read', tx => tx.financialOffer.findMany({ where: { companyId, bidDraftId }, orderBy: { updatedAt: 'desc' }, take: 50, select: { id: true, title: true, currentVersion: true, status: true } }));

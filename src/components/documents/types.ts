@@ -9,7 +9,7 @@ export type DocumentList = { jobs: Job[]; bids: { id: string; title: string; sta
 export type Preparation = {
   bid: { id: string; title: string; stage: string; version: number };
   sections: { title: string; validated: boolean; unverified: string[] }[]; missingSections: string[];
-  requirements: { total: number; validated: number; unanswered: number };
+  requirements: { total: number; validated: number; unanswered: number; undecided: number; unmet: number };
   offers: { id: string; title: string; currentVersion: number; status: string }[];
   pieces: { id: string; kind: VaultKind; label: string; expiresOn: string | null; validity: string }[];
 };

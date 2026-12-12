@@ -22,9 +22,9 @@ export const dossierFixture = (approved: boolean) => factoryInputSchema.parse({
   ],
   missingSections: approved ? [] : ['Moyens matériels'],
   requirements: [
-    { title: 'Attestation fiscale en cours de validité', quote: 'Le soumissionnaire fournit une attestation fiscale en cours de validité à la date limite de remise des offres.', page: 12, mandatory: 'yes', validated: true, answeredIn: [] },
-    { title: 'Continuité du service', quote: 'Les interventions sont réalisées sans interruption du service aux heures ouvrées. Le soumissionnaire décrit les mesures prévues en cas d’incident pendant la bascule.', page: 27, mandatory: 'yes', validated: true, answeredIn: ['Compréhension du besoin', 'Méthodologie'] },
-    { title: 'Formation des administrateurs', quote: 'Une session de formation est organisée au bénéfice des administrateurs du réseau.', page: 31, mandatory: 'unknown', validated: approved, answeredIn: ['Planning'] },
+    { title: 'Attestation fiscale en cours de validité', quote: 'Le soumissionnaire fournit une attestation fiscale en cours de validité à la date limite de remise des offres.', page: 12, mandatory: 'yes', validated: true, answeredIn: [], compliance: 'met', evidence: 'Quitus fiscal 4e trimestre' },
+    { title: 'Continuité du service', quote: 'Les interventions sont réalisées sans interruption du service aux heures ouvrées. Le soumissionnaire décrit les mesures prévues en cas d’incident pendant la bascule.', page: 27, mandatory: 'yes', validated: true, answeredIn: ['Compréhension du besoin', 'Méthodologie'], compliance: 'met' },
+    { title: 'Formation des administrateurs', quote: 'Une session de formation est organisée au bénéfice des administrateurs du réseau.', page: 31, mandatory: 'unknown', validated: approved, answeredIn: ['Planning'], compliance: approved ? 'met' : 'unknown' },
   ],
   schedule: {
     companyName: 'Entreprise de démonstration SARL', title: 'Offre de base', tenderTitle: 'Fourniture, installation et mise en service du réseau informatique', currency: 'GNF', version: 3, issuedOn: '2026-12-10', validated: approved, discountBasisPoints: 250,

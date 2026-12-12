@@ -81,10 +81,16 @@ export function letterDocument(input: FactoryInput): FactoryDocument {
 }
 
 const mandatoryLabels = { yes: 'Obligatoire', no: 'Facultative', unknown: 'Non précisé' };
-const answer = (requirement: FactoryInput['requirements'][number]) => requirement.answeredIn.length ? `Mémoire technique : ${requirement.answeredIn.join(', ')}` : '–';
+const complianceLabels = { met: 'Conforme', unmet: 'Non conforme', unknown: 'À déterminer' };
+const answer = ({ answeredIn, evidence }: FactoryInput['requirements'][number]) => [...(answeredIn.length ? [`Mémoire technique : ${answeredIn.join(', ')}`] : []), ...(evidence ? [`Justificatif : ${evidence}`] : [])].join('\n') || '–';
 const complianceDraft = (input: FactoryInput) => {
   const open = input.requirements.filter(requirement => !requirement.validated).length;
-  return draftNotice(input, open ? [open === 1 ? '1 exigence non relue' : `${open} exigences non relues`] : []);
+  // "Not stated" counts as mandatory until a person decides otherwise, as on the compliance page.
+  const undecided = input.requirements.filter(requirement => requirement.mandatory !== 'no' && requirement.compliance === 'unknown').length;
+  return draftNotice(input, [
+    ...(open ? [open === 1 ? '1 exigence non relue' : `${open} exigences non relues`] : []),
+    ...(undecided ? [undecided === 1 ? 'conformité à déterminer pour 1 exigence' : `conformité à déterminer pour ${undecided} exigences`] : []),
+  ]);
 };
 
 export function complianceDocument(input: FactoryInput): FactoryDocument {
@@ -92,25 +98,25 @@ export function complianceDocument(input: FactoryInput): FactoryDocument {
     kicker: 'Matrice de conformité', title: input.tender.title, company: input.company.legalName, reference: reference(input), landscape: true, draft: complianceDraft(input),
     blocks: [{
       type: 'table',
-      columns: [{ label: 'N°', width: 5, align: 'center' }, { label: 'Exigence', width: 24 }, { label: 'Extrait du dossier', width: 36 }, { label: 'Page', width: 6, align: 'center' }, { label: 'Caractère', width: 11, align: 'center' }, { label: 'Réponse', width: 18 }],
-      rows: input.requirements.map((requirement, index) => [String(index + 1), requirement.title + (requirement.validated ? '' : '\n(non relue)'), requirement.quote, String(requirement.page), mandatoryLabels[requirement.mandatory], answer(requirement)]),
+      columns: [{ label: 'N°', width: 5, align: 'center' }, { label: 'Exigence', width: 21 }, { label: 'Extrait du dossier', width: 32 }, { label: 'Page', width: 6, align: 'center' }, { label: 'Caractère', width: 10, align: 'center' }, { label: 'Conformité', width: 11, align: 'center' }, { label: 'Réponse', width: 15 }],
+      rows: input.requirements.map((requirement, index) => [String(index + 1), requirement.title + (requirement.validated ? '' : '\n(non relue)'), requirement.quote, String(requirement.page), mandatoryLabels[requirement.mandatory], complianceLabels[requirement.compliance], answer(requirement)]),
     }],
   };
 }
 
 export function complianceWorkbook(input: FactoryInput): Buffer {
   const border: CellStyle = { border: true, wrap: true, align: 'left' }, center: CellStyle = { ...border, align: 'center' }, header: CellStyle = { ...center, bold: true, color: 'FFFFFF', fill: '1F2A44' };
-  const widths = [6, 34, 60, 8, 14, 36, 30], draft = complianceDraft(input), wide = (text: string, style: CellStyle, height: number) => ({ cells: [{ text, style }], height });
+  const widths = [6, 34, 62, 8, 14, 16, 48], draft = complianceDraft(input), wide = (text: string, style: CellStyle, height: number) => ({ cells: [{ text, style }], height });
   const top = [
     wide(input.company.legalName, { bold: true, size: 12, color: '1F2A44' }, 20), wide('MATRICE DE CONFORMITÉ', { bold: true, size: 16, color: '1F2A44' }, 28),
     wide(`${input.tender.title} — ${reference(input)}`, { color: '52606D', wrap: true }, 18 * Math.ceil((input.tender.title.length + 60) / 170)),
     ...(draft ? [wide(draft, { bold: true, color: 'B42318', fill: 'FEF3F2', wrap: true }, 20)] : []),
   ];
   const rows = [
-    ...top, { cells: [] }, { cells: ['N°', 'Exigence', 'Extrait du dossier', 'Page', 'Caractère', 'Réponse', 'Commentaire'].map(text => ({ text, style: header })), height: 24 },
+    ...top, { cells: [] }, { cells: ['N°', 'Exigence', 'Extrait du dossier', 'Page', 'Caractère', 'Conformité', 'Réponse'].map(text => ({ text, style: header })), height: 24 },
     ...input.requirements.map((requirement, index) => ({
-      cells: [{ number: String(index + 1), style: center }, { text: requirement.title + (requirement.validated ? '' : ' (non relue)'), style: border }, { text: requirement.quote, style: border }, { number: String(requirement.page), style: center }, { text: mandatoryLabels[requirement.mandatory], style: center }, { text: answer(requirement), style: border }, { style: border }],
-      height: Math.min(400, Math.max(20, Math.ceil(requirement.quote.length / 58) * 14 + 6, Math.ceil(requirement.title.length / 32) * 14 + 6, Math.ceil(answer(requirement).length / 34) * 14 + 6)),
+      cells: [{ number: String(index + 1), style: center }, { text: requirement.title + (requirement.validated ? '' : ' (non relue)'), style: border }, { text: requirement.quote, style: border }, { number: String(requirement.page), style: center }, { text: mandatoryLabels[requirement.mandatory], style: center }, { text: complianceLabels[requirement.compliance], style: center }, { text: answer(requirement), style: border }],
+      height: Math.min(400, Math.max(20, Math.ceil(requirement.quote.length / 58) * 14 + 6, Math.ceil(requirement.title.length / 32) * 14 + 6, answer(requirement).split('\n').reduce((lines, line) => lines + Math.ceil(line.length / 46), 0) * 14 + 6)),
     })),
   ];
   return renderWorkbook({ name: 'Conformité', widths, rows, merges: top.map((_, index) => `A${index + 1}:G${index + 1}`), headerRow: top.length + 2, landscape: true });
@@ -161,6 +167,7 @@ export function pointsToCheck(input: FactoryInput): string[] {
     ...input.sections.flatMap(section => section.unverified.map(claim => `Mémoire, « ${section.title} », affirmation sans source : ${claim}`)),
     ...(input.requirements.length ? [] : ['Aucune exigence extraite du dossier n’est rattachée à la candidature.']),
     ...(input.requirements.some(requirement => !requirement.validated) ? ['Des exigences n’ont pas été relues.'] : []),
+    ...input.requirements.filter(requirement => requirement.mandatory !== 'no' && requirement.compliance !== 'met').map(requirement => `Exigence « ${requirement.title} » (page ${requirement.page}) : ${requirement.compliance === 'unmet' ? 'non conforme' : 'conformité à déterminer'}.`),
     ...(unanswered ? [`${unanswered} exigence(s) non facultative(s) ne sont citées par aucune section du mémoire.`] : []),
     ...(!input.schedule ? ['Aucune offre financière n’est jointe.'] : input.schedule.validated ? [] : ['L’offre financière est encore en brouillon.']),
     ...missingLetterFields(input.letter).map(field => `Lettre de soumission : ${field} à compléter.`),
