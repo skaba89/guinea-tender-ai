@@ -64,7 +64,11 @@ services:
       ENABLE_PILOT_LOGIN: ${REC_ENABLE_LOGIN:-false}
       MFA_ENCRYPTION_KEY_HEX: ${REC_MFA_KEY:?}
       LOGIN_RATE_KEY_HEX: ${REC_LOGIN_RATE_KEY:?}
+      VAULT_STORAGE_ROOT: /data/vault
+      VAULT_KEYS: rec:${REC_VAULT_KEY:?}
+      VAULT_CURRENT_KEY: rec
       ENABLE_DAO_AI: "false"
+    volumes: ["vault:/data/vault"]
     ports: ["127.0.0.1:${REC_APP_PORT:-3302}:3000"]
     mem_limit: 1g
     depends_on:
@@ -93,3 +97,4 @@ services:
 
 volumes:
   pgdata:
+  vault:
