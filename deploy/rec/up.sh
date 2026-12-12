@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 if [ ! -f .env ]; then
   (umask 077; {
     for name in REC_OWNER_PASSWORD REC_APP_PASSWORD REC_WORKER_PASSWORD; do echo "$name=$(openssl rand -hex 24)"; done
-    for name in REC_MFA_KEY REC_LOGIN_RATE_KEY; do echo "$name=$(openssl rand -hex 32)"; done
+    for name in REC_MFA_KEY REC_LOGIN_RATE_KEY REC_VAULT_KEY; do echo "$name=$(openssl rand -hex 32)"; done
     echo "REC_ENABLE_LOGIN=true"
   } > .env)
   echo "Generated $(pwd)/.env"

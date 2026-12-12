@@ -80,8 +80,8 @@ try {
       { companyId: company.id, bidDraftId: network.id, title: '[Fictif] Relire le planning', assigneeId: accounts.member.userId, dueOn: day(5), createdBy: accounts.owner.userId },
     ] });
     await tx.vaultDocument.createMany({ data: [
-      { companyId: company.id, kind: 'quitus_fiscal', label: '[Fictif] Quitus fiscal', issuedOn: day(-200), expiresOn: day(-3), createdBy: accounts.owner.userId },
-      { companyId: company.id, kind: 'cnss', label: '[Fictif] Attestation CNSS', issuedOn: day(-60), expiresOn: day(20), createdBy: accounts.owner.userId },
+      { companyId: company.id, kind: 'attestation_fiscale', label: '[Fictif] Quitus fiscal', issuedOn: day(-200), expiresOn: day(-3), createdBy: accounts.owner.userId },
+      { companyId: company.id, kind: 'attestation_sociale', label: '[Fictif] Attestation CNSS', issuedOn: day(-60), expiresOn: day(20), createdBy: accounts.owner.userId },
     ] });
   });
   await withCompanyScope(web, other.id, tx => tx.bidDraft.create({ data: { companyId: other.id, title: '[Fictif] Dossier confidentiel de Bêta', observationId: observations[1], createdBy: accounts.other.userId } }));
