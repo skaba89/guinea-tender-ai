@@ -41,7 +41,7 @@ test.describe('workspace', () => {
     await page.keyboard.press('Enter');
     const menu = page.getByRole('dialog');
     await expect(menu.getByRole('link', { name: 'Vue d’ensemble' })).toHaveAttribute('aria-current', 'page');
-    await page.screenshot({ path: join(shots, 'menu-mobile-390.png') });
+    await page.screenshot({ path: join(shots, 'menu-mobile-390.png'), animations: 'disabled' });
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
     await page.getByRole('button', { name: 'Afficher ou masquer le menu' }).click();
