@@ -39,7 +39,7 @@ test('notice, bid, responsible, tasks, review by a second person', async ({ brow
   // The button is only a convenience: the server refuses too.
   const draftId = bidUrl.split('/').at(-1)!;
   const { version } = ((await api(member, 'GET', `/api/bids/drafts?companyId=${companies.main}`)).body as { id: string; version: number }[]).find(draft => draft.id === draftId)!;
-  expect((await api(member, 'POST', '/api/bids/review', { companyId: companies.main, draftId, action: 'approve', expectedVersion: version })).status).toBe(403);
+  expect((await api(member, 'POST', '/api/bids/review', { companyId: companies.main, draftId, action: 'approve', expectedVersion: version, expectedRevision: '0'.repeat(64) })).status).toBe(403);
 
   const approver = await (await browser.newContext({ storageState: session('approver') })).newPage();
   await approver.goto('/workspace');
