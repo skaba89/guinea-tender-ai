@@ -52,7 +52,7 @@ function Invoices({ userId }: { userId: string }) {
               <li key={invoice.id} className="flex flex-wrap items-start justify-between gap-3 py-3 text-sm first:pt-0 last:pb-0">
                 <div className="min-w-0">
                   <p className="font-medium">{planLabels[invoice.plan] ?? invoice.plan} · {invoice.months} mois</p>
-                  <p className="break-all text-muted-foreground">{invoice.number} · demandée le {formatInstant(invoice.createdAt)}</p>
+                  <p className="break-words text-muted-foreground">{invoice.number} · demandée le {formatInstant(invoice.createdAt)}</p>
                 </div>
                 <div className="space-y-1 sm:text-right">
                   <p className="font-medium tabular-nums">{formatAmount(invoice.amountMinor, invoice.currency)}</p>

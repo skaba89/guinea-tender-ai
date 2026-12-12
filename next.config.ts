@@ -11,6 +11,7 @@ const workspacePages = existsSync(workspaceDir)
 const nextConfig: NextConfig = {
   output: 'standalone',
   env: { WORKSPACE_PAGES: workspacePages.join(',') },
+  redirects: async () => [{ source: '/presentation', destination: '/', permanent: true }],
   typescript: { ignoreBuildErrors: false },
   reactStrictMode: false,
 };
