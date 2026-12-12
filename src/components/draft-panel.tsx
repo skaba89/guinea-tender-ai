@@ -10,11 +10,12 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { EmptyState, ErrorState, LoadingState, Panel } from '@/components/workspace-ui';
 import { ApiError, fetchJson } from '@/lib/fetch-json';
+import { stageLabels } from '@/lib/labels';
 import { workspaceHref, workspacePageExists } from '@/lib/workspace-navigation';
 
-type Draft = { id: string; title: string; stage: string; updatedAt: string };
-type ReviewAction = 'request_review' | 'approve' | 'return_to_draft';
-export const stageLabels: Record<string, string> = { discovered: 'Repérée', qualified: 'Qualifiée', drafting: 'Brouillon', in_review: 'En validation', approved: 'Approuvée en interne', archived: 'Archivée' };
+type Draft = { id: string; title: string; stage: string; version: number; updatedAt: string };
+
+export { stageLabels };
 
 export function DraftPanel() {
   const { companyId, can } = useCompany();
@@ -29,11 +30,11 @@ export function DraftPanel() {
     void queryClient.invalidateQueries({ queryKey: ['cockpit', companyId] });
   };
   const review = useMutation({
-    mutationFn: ({ draft, action }: { draft: Draft; action: ReviewAction }) => fetchJson('/api/bids/review', { method: 'POST', body: { companyId, draftId: draft.id, action } }),
+    mutationFn: ({ draft }: { draft: Draft }) => fetchJson('/api/bids/review', { method: 'POST', body: { companyId, draftId: draft.id, action: 'request_review', expectedVersion: draft.version } }),
     onSuccess: refresh,
     onError: error => {
       const status = error instanceof ApiError ? error.status : 0;
-      toast.error(status === 403 ? 'Votre rôle ne permet pas cette action.' : status === 409 ? 'Action refusée : la candidature a changé d’état, ou vous en êtes l’auteur.' : 'Action non enregistrée. Réessayez.');
+      toast.error(status === 403 ? 'Votre rôle ne permet pas cette action.' : status === 409 ? 'Action refusée : la candidature a changé entre-temps.' : 'Action non enregistrée. Réessayez.');
       refresh();
     },
   });
@@ -63,17 +64,14 @@ export function DraftPanel() {
                   <Button type="submit" size="sm" disabled={busy}>Enregistrer</Button>
                   <Button type="button" size="sm" variant="ghost" onClick={() => setEditing('')}>Annuler</Button>
                 </form>
-              ) : <p className="font-medium break-words">{draft.title}</p>}
+              ) : <p className="font-medium break-words"><Link href={`${workspaceHref('bids')}/${encodeURIComponent(draft.id)}`} className="underline-offset-4 hover:underline">{draft.title}</Link></p>}
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant={draft.stage === 'approved' ? 'default' : 'outline'}>{stageLabels[draft.stage] ?? draft.stage}</Badge>
                 {draft.stage === 'drafting' && can('bid:write') && editing !== draft.id && <>
                   <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(draft.id)}><Pencil aria-hidden="true" />Renommer</Button>
-                  <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => review.mutate({ draft, action: 'request_review' })}>Demander une validation</Button>
+                  <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => review.mutate({ draft })}>Demander la revue</Button>
                 </>}
-                {draft.stage === 'in_review' && can('bid:approve') && <>
-                  <Button type="button" size="sm" disabled={busy} onClick={() => review.mutate({ draft, action: 'approve' })}>Approuver</Button>
-                  <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => review.mutate({ draft, action: 'return_to_draft' })}>Renvoyer en brouillon</Button>
-                </>}
+                {draft.stage === 'in_review' && can('bid:approve') && <Button asChild size="sm" variant="outline"><Link href={`${workspaceHref('bids')}/${encodeURIComponent(draft.id)}`}>Examiner la candidature</Link></Button>}
               </div>
             </li>
           ))}
