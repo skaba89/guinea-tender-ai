@@ -83,8 +83,7 @@ jobs:
       - name: Complete dossiers are produced, also when the worker is stopped or killed
         env: { NODE_TLS_REJECT_UNAUTHORIZED: '0', DEMO_DISPOSABLE: 'true' }
         run: |
-          docker exec tender360-demo-tender360-demo-db-1 psql -qAt -U tender360_owner -d tender360 -c "INSERT INTO \"TenderObservationVersion\" (id, identity, fingerprint, \"sourceId\", \"externalReference\", provenance, \"payloadJson\", \"fetchedAt\") VALUES ('document-check', 'document-check', 'f', 'fictitious', 'FICTIF-1', 'demo', '{}', now())"
-          bun deploy/demo/document-check.ts "$ORIGIN" "$DEMO_HOME/accounts/member.txt" document-check "$RUNNER_TEMP/dossiers"
+          bun deploy/demo/document-check.ts "$ORIGIN" "$DEMO_HOME/accounts/member.txt" "$RUNNER_TEMP/dossiers"
           for zip in "$RUNNER_TEMP"/dossiers/*.zip; do
             folder=${zip%.zip}; unzip -q "$zip" -d "$folder"
             echo "== $(basename "$zip")"; (cd "$folder" && sha256sum -c SHA256SUMS)
