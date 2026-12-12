@@ -49,12 +49,12 @@ const rowHeight = (content: string, width: number) => Math.max(18, Math.ceil(con
 
 export function renderPriceSchedule(kind: PriceScheduleKind, input: unknown): Buffer {
   const schedule = buildBpuDqe(input), { currency, lines, totals } = schedule;
-  const decimals = currencyDecimals[currency], moneyFormat = decimals ? `#,##0.${'0'.repeat(decimals)}` : '#,##0';
+  const decimals = currencyDecimals[currency], moneyFormat = `#,##0${decimals ? `.${'0'.repeat(decimals)}` : ''}_)`;
   const discounted = lines.some(line => line.discountBasisPoints > 0), dqe = kind === 'dqe';
   const money = (minor: bigint | string, extra: CellStyle = {}, formula?: string): Cell => ({ number: amountToDecimal(minor, currency), formula, style: number(moneyFormat, extra) });
 
   const headings = ['N°', 'Référence', 'Désignation', 'Unité', ...(dqe ? ['Quantité', `Prix unitaire HT (${currency})`] : [`Prix unitaire HT en chiffres (${currency})`, 'Prix unitaire HT en lettres']), ...(discounted ? ['Remise'] : []), ...(dqe ? [`Total HT (${currency})`] : [])];
-  const widths = [5, 14, 46, 10, ...(dqe ? [12, 18] : [20, 44]), ...(discounted ? [10] : []), ...(dqe ? [20] : [])];
+  const widths = [6, 14, dqe ? 58 : 46, 10, ...(dqe ? [13, 19] : [20, 44]), ...(discounted ? [10] : []), ...(dqe ? [20] : [])];
   const last = headings.length - 1, lastColumn = String.fromCharCode(65 + last), labelColumn = String.fromCharCode(64 + last);
   const merges: string[] = [], rows: { cells: Cell[]; height?: number }[] = [];
   const wide = (content: string, style: CellStyle, height?: number) => {
@@ -73,17 +73,17 @@ export function renderPriceSchedule(kind: PriceScheduleKind, input: unknown): Bu
 
   lines.forEach((line, index) => {
     const row = rows.length + 1, quantity = normalizeDecimal(line.quantity, QUANTITY_DECIMALS)!, places = quantity.split('.')[1]?.length ?? 0;
-    const words = amountInWords(line.unitPriceMinor, currency), discount: Cell[] = discounted ? [{ number: percent(line.discountBasisPoints), style: number('0.00%') }] : [];
+    const words = amountInWords(line.unitPriceMinor, currency), discount: Cell[] = discounted ? [{ number: percent(line.discountBasisPoints), style: number('0.00%_);-0.00%_);"–"_)') }] : [];
     const gross = `ROUND(E${row}*F${row},${decimals})`;
     const formula = line.discountBasisPoints ? `${gross}-ROUND(${gross}*G${row},${decimals})` : gross;
     rows.push({
       cells: [
         { number: String(index + 1), style: center }, { text: line.reference, style: text }, { text: line.designation, style: text }, { text: line.unit, style: center },
-        ...(dqe ? [{ number: quantity, style: number(places ? `#,##0.${'0'.repeat(places)}` : '#,##0') }, money(line.unitPriceMinor)] : [money(line.unitPriceMinor), { text: words, style: text }]),
+        ...(dqe ? [{ number: quantity, style: number(`#,##0${places ? `.${'0'.repeat(places)}` : ''}_)`) }, money(line.unitPriceMinor)] : [money(line.unitPriceMinor), { text: words, style: text }]),
         ...discount,
         ...(dqe ? [money(totals.lines[index].netMinor, {}, formula)] : []),
       ],
-      height: Math.max(rowHeight(line.designation, 44), rowHeight(line.reference, 13), dqe ? 0 : rowHeight(words, 42)),
+      height: Math.max(rowHeight(line.designation, dqe ? 54 : 42), rowHeight(line.reference, 13), dqe ? 0 : rowHeight(words, 40)),
     });
   });
 
@@ -92,7 +92,7 @@ export function renderPriceSchedule(kind: PriceScheduleKind, input: unknown): Bu
     const total = (label: string, minor: bigint, formula: string, strong = false) => {
       const style: CellStyle = strong ? { bold: true, fill: INK, color: 'FFFFFF' } : { bold: true, fill: LIGHT };
       const row = rows.length + 1, value = money(minor, style, formula);
-      rows.push({ cells: [...Array.from({ length: last }, (_, index): Cell => index ? { style: { ...style, border: true } } : { text: label, style: { ...style, border: true, align: 'right' } }), value], height: 20 });
+      rows.push({ cells: [...Array.from({ length: last }, (_, index): Cell => index ? { style: { ...style, border: true } } : { text: `${label}  `, style: { ...style, border: true, align: 'right' } }), value], height: 20 });
       merges.push(`A${row}:${labelColumn}${row}`);
       return row;
     };

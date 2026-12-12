@@ -2,11 +2,13 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { BadgeCheck, FileSpreadsheet, Loader2, Lock, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
-import { ErrorNote, fieldClass } from '@/components/company-page';
+import { useCompany } from '@/components/company-context';
 import { OfferStatus, type Finance, type Offer } from '@/components/financial-types';
+import { NativeSelect } from '@/components/native-select';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ErrorState, Panel } from '@/components/workspace-ui';
 import { apiDownload, apiSend, errorMessage } from '@/lib/api-client';
 import {
   amountToDecimal, calculateMargin, calculateOffer, CalculationError, currencyDecimals, formatAmount, normalizeDecimal,
@@ -45,6 +47,8 @@ export function FinancialEditor({ companyId, finance, offer, onSaved, onVersion 
   companyId: string; finance: Finance; offer: Offer | null;
   onSaved: (offerId: string, message: string) => Promise<void>; onVersion: (version: number) => void;
 }) {
+  const { can } = useCompany();
+  const canWrite = can('finance:write'), canApprove = can('bid:approve');
   const [title, setTitle] = useState(offer?.title ?? '');
   const [currency, setCurrency] = useState<Currency>(offer?.currency ?? 'GNF');
   const [bidDraftId, setBidDraftId] = useState(offer?.bidDraftId ?? '');
@@ -56,7 +60,6 @@ export function FinancialEditor({ companyId, finance, offer, onSaved, onVersion 
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const latest = !offer || offer.version === offer.currentVersion;
-  const readOnly = !finance.canWrite;
 
   useEffect(() => {
     if (!dirty || !offer) return;
@@ -116,13 +119,13 @@ export function FinancialEditor({ companyId, finance, offer, onSaved, onVersion 
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h2 className="text-lg font-semibold">{offer ? offer.title : 'Nouvelle offre'}</h2>
+          <h1 className="text-2xl font-semibold tracking-tight break-words">{offer ? offer.title : 'Nouvelle offre'}</h1>
           {offer && <OfferStatus status={latest ? offer.status : 'draft'} />}
           {offer && offer.versions.length > 1 && (
             <label className="flex items-center gap-2 text-sm text-muted-foreground">Version
-              <select className={`${fieldClass} w-auto`} value={offer.version} disabled={busy !== '' || dirty} onChange={event => onVersion(Number(event.target.value))}>
+              <NativeSelect className="w-auto" value={offer.version} disabled={busy !== '' || dirty} onChange={event => onVersion(Number(event.target.value))}>
                 {offer.versions.map(item => <option key={item.version} value={item.version}>{item.version} — {new Date(item.createdAt).toLocaleDateString('fr-FR')}</option>)}
-              </select>
+              </NativeSelect>
             </label>
           )}
         </div>
@@ -130,7 +133,7 @@ export function FinancialEditor({ companyId, finance, offer, onSaved, onVersion 
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" disabled={busy !== '' || dirty} onClick={() => exportFile('bpu')}>{busy === 'bpu' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <FileSpreadsheet aria-hidden="true" />}BPU Excel</Button>
             <Button variant="outline" disabled={busy !== '' || dirty} onClick={() => exportFile('dqe')}>{busy === 'dqe' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <FileSpreadsheet aria-hidden="true" />}DQE Excel</Button>
-            {finance.canApprove && latest && (offer.status === 'validated'
+            {canApprove && latest && (offer.status === 'validated'
               ? <Button variant="outline" disabled={busy !== '' || dirty} onClick={() => setStatus('reopen')}><RotateCcw aria-hidden="true" />Remettre en brouillon</Button>
               : <Button variant="outline" disabled={busy !== '' || dirty} onClick={() => setStatus('validate')}><BadgeCheck aria-hidden="true" />Valider l’offre</Button>)}
           </div>
@@ -139,19 +142,19 @@ export function FinancialEditor({ companyId, finance, offer, onSaved, onVersion 
       {offer && dirty && <p className="text-sm text-amber-800">Modifications non enregistrées. Enregistrez une version avant d’exporter ou de valider.</p>}
       {!latest && <p className="rounded-md border bg-muted p-3 text-sm">Vous consultez la version {offer!.version}. L’enregistrer la reprend dans une nouvelle version {offer!.currentVersion + 1}.</p>}
 
-      <fieldset disabled={busy !== '' || readOnly} className="space-y-6">
+      <fieldset disabled={busy !== '' || !canWrite} className="space-y-6">
         <div className="grid gap-4 sm:grid-cols-[1fr_8rem_1fr]">
           <div className="space-y-2"><Label htmlFor="offer-title">Intitulé de l’offre</Label><Input id="offer-title" maxLength={300} value={title} onChange={event => { setTitle(event.target.value); setDirty(true); }} /></div>
           <div className="space-y-2"><Label htmlFor="offer-currency">Devise</Label>
-            <select id="offer-currency" className={fieldClass} value={currency} disabled={offer !== null} onChange={event => setCurrency(event.target.value as Currency)}>{Object.keys(currencyDecimals).map(code => <option key={code}>{code}</option>)}</select>
+            <NativeSelect id="offer-currency" value={currency} disabled={offer !== null} onChange={event => setCurrency(event.target.value as Currency)}>{Object.keys(currencyDecimals).map(code => <option key={code}>{code}</option>)}</NativeSelect>
           </div>
           <div className="space-y-2"><Label htmlFor="offer-bid">Candidature liée (facultatif)</Label>
-            <select id="offer-bid" className={fieldClass} value={bidDraftId} onChange={event => { setBidDraftId(event.target.value); setDirty(true); }}><option value="">Aucune</option>{finance.bids.map(bid => <option key={bid.id} value={bid.id}>{bid.title}</option>)}</select>
+            <NativeSelect id="offer-bid" value={bidDraftId} onChange={event => { setBidDraftId(event.target.value); setDirty(true); }}><option value="">Aucune</option>{finance.bids.map(bid => <option key={bid.id} value={bid.id}>{bid.title}</option>)}</NativeSelect>
           </div>
         </div>
 
         <section aria-labelledby="lines-title" className="space-y-3">
-          <h3 id="lines-title" className="font-semibold">Lignes de prix</h3>
+          <h2 id="lines-title" className="font-semibold">Lignes de prix</h2>
           <ol className="space-y-3">
             {rows.map((row, index) => {
               const total = result.totals?.lines.find(line => line.id === row.id), problem = result.problems.get(row.id);
@@ -162,7 +165,7 @@ export function FinancialEditor({ companyId, finance, offer, onSaved, onVersion 
                 </div>
               );
               return (
-                <li key={row.id} className="rounded-xl border bg-card p-4 shadow-sm">
+                <li key={row.id} className="rounded-lg border bg-card p-4">
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-12">
                     {field('reference', `Référence (ligne ${index + 1})`, 'col-span-1 sm:col-span-2')}
                     {field('unit', 'Unité', 'col-span-1 sm:order-3 sm:col-span-2')}
@@ -184,8 +187,8 @@ export function FinancialEditor({ companyId, finance, offer, onSaved, onVersion 
         </section>
 
         <div className="grid gap-6 lg:grid-cols-2">
-          <section aria-labelledby="totals-title" className="space-y-4 rounded-xl border p-4 sm:p-5">
-            <h3 id="totals-title" className="font-semibold">Montant de l’offre</h3>
+          <Panel title="Montant de l’offre">
+            <div className="space-y-4">
             <div className="max-w-48 space-y-2"><Label htmlFor="offer-discount">Remise globale (%)</Label><Input id="offer-discount" inputMode="decimal" className="text-right" value={discount} onChange={event => { setDiscount(event.target.value); setDirty(true); }} /></div>
             <fieldset className="space-y-2">
               <legend className="text-sm font-medium">Taxes appliquées au total HT</legend>
@@ -205,13 +208,11 @@ export function FinancialEditor({ companyId, finance, offer, onSaved, onVersion 
                 <div className="pt-2 text-base font-semibold"><dt>{result.totals.taxes.length ? 'Total TTC' : 'Total, sans taxe'}</dt><dd>{money(result.totals.grossMinor)}</dd></div>
               </dl>
             ) : <p role="status" className="border-t pt-4 text-sm text-amber-800">{result.message}</p>}
-          </section>
-
-          <section aria-labelledby="margin-title" className="space-y-4 rounded-xl border bg-muted/40 p-4 sm:p-5">
-            <div>
-              <h3 id="margin-title" className="flex items-center gap-2 font-semibold"><Lock className="size-4" aria-hidden="true" />Coûts et marge, usage interne</h3>
-              <p className="text-sm text-muted-foreground">Jamais repris dans le BPU ni dans le DQE.</p>
             </div>
+          </Panel>
+
+          <Panel title="Coûts et marge, usage interne" description="Jamais repris dans le BPU ni dans le DQE." actions={<Lock className="mt-1 size-4 text-muted-foreground" aria-hidden="true" />}>
+            <div className="space-y-4">
             {result.margin && (result.margin.marginMinor === null
               ? <p className="text-sm">Coût interne manquant sur {result.margin.missing.length} ligne{result.margin.missing.length > 1 ? 's' : ''} : la marge n’est pas calculée.</p>
               : <dl className="space-y-1 text-sm tabular-nums [&>div]:flex [&>div]:justify-between [&>div]:gap-4">
@@ -223,11 +224,12 @@ export function FinancialEditor({ companyId, finance, offer, onSaved, onVersion 
               <Button type="button" variant="outline" onClick={applyMargin}>Calculer les prix</Button>
             </div>
             <p className="text-xs text-muted-foreground">Remplace le prix des lignes qui ont un coût : prix = coût ÷ (1 − marge), avant remise.</p>
-          </section>
+            </div>
+          </Panel>
         </div>
       </fieldset>
-      <ErrorNote message={error} />
-      {finance.canWrite && <div className="flex justify-end"><Button disabled={busy !== '' || !dirty && latest || !result.totals} onClick={save}>{busy === 'save' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Save aria-hidden="true" />}{offer ? 'Enregistrer une nouvelle version' : 'Enregistrer l’offre'}</Button></div>}
+      {error && <ErrorState message={error} />}
+      {canWrite && <div className="flex justify-end"><Button disabled={busy !== '' || !dirty && latest || !result.totals} onClick={save}>{busy === 'save' ? <Loader2 className="animate-spin" aria-hidden="true" /> : <Save aria-hidden="true" />}{offer ? 'Enregistrer une nouvelle version' : 'Enregistrer l’offre'}</Button></div>}
     </div>
   );
 }

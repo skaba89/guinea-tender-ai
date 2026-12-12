@@ -1,41 +1,27 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Calculator, Plus } from 'lucide-react';
-import { CompanyPage, ErrorNote } from '@/components/company-page';
+import { useCompany } from '@/components/company-context';
 import { FinancialEditor } from '@/components/financial-editor';
 import { OfferStatus, type Finance, type Offer } from '@/components/financial-types';
 import { TaxRules } from '@/components/tax-rules';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/skeleton';
+import { EmptyState, ErrorState, LoadingState, PageHeader, WorkspacePage } from '@/components/workspace-ui';
 import { apiGet, errorMessage } from '@/lib/api-client';
 import { formatAmount } from '@/lib/financial-calculation';
 
 export function FinancialPage() {
-  return (
-    <CompanyPage title="Offres financières" description="Bordereau des prix unitaires et devis quantitatif estimatif. Les coûts internes et les marges restent dans l’entreprise : ils n’apparaissent dans aucun fichier exporté.">
-      {companyId => <FinanceContent companyId={companyId} />}
-    </CompanyPage>
-  );
-}
-
-function FinanceContent({ companyId }: { companyId: string }) {
-  const [finance, setFinance] = useState<Finance | null>(null);
+  const { companyId, can } = useCompany();
+  const queryClient = useQueryClient();
   const [open, setOpen] = useState<{ offer: Offer | null } | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const base = `/api/finance/offers?companyId=${encodeURIComponent(companyId)}`;
-
-  const load = useCallback(async (signal?: AbortSignal) => {
-    try { setFinance(await apiGet(base, signal)); setError(''); }
-    catch (reason) { if (!signal?.aborted) setError(errorMessage(reason)); }
-  }, [base]);
-  useEffect(() => {
-    const abort = new AbortController();
-    void Promise.resolve().then(() => load(abort.signal));
-    return () => abort.abort();
-  }, [load]);
+  const query = useQuery({ queryKey: ['finance', companyId], enabled: can('finance:read'), queryFn: ({ signal }) => apiGet<Finance>(base, signal) });
+  const finance = query.data, reload = () => queryClient.invalidateQueries({ queryKey: ['finance', companyId] });
 
   async function openOffer(offerId: string, version?: number) {
     setBusy(true); setError('');
@@ -45,43 +31,44 @@ function FinanceContent({ companyId }: { companyId: string }) {
   }
   async function saved(offerId: string, message: string) {
     setNotice(message);
-    await Promise.all([load(), openOffer(offerId)]);
+    await Promise.all([reload(), openOffer(offerId)]);
   }
 
-  if (!finance) return error ? <ErrorNote message={error} /> : <div role="status" aria-label="Chargement des offres" className="space-y-3"><Skeleton className="h-20 w-full" /><Skeleton className="h-20 w-full" /></div>;
-
-  if (open) return <>
-    <Button variant="ghost" onClick={() => { setOpen(null); setNotice(''); }}><ArrowLeft aria-hidden="true" />Toutes les offres</Button>
-    <ErrorNote message={error} />
+  if (!can('finance:read')) return (
+    <WorkspacePage><PageHeader title="Offres financières" /><EmptyState icon={Calculator} title="Accès réservé">Votre rôle ne donne pas accès aux offres ni aux coûts internes.</EmptyState></WorkspacePage>
+  );
+  const messages = <>
+    {error && <ErrorState message={error} />}
     <p role="status" className="text-sm text-muted-foreground empty:hidden">{notice}</p>
-    <FinancialEditor key={open.offer ? `${open.offer.id}-${open.offer.version}-${open.offer.currentVersion}-${open.offer.status}` : 'new'} companyId={companyId} finance={finance} offer={open.offer} onSaved={saved} onVersion={version => { setNotice(''); void openOffer(open.offer!.id, version); }} />
   </>;
 
-  return <>
-    <ErrorNote message={error} />
-    <section aria-labelledby="offers-title" className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="offers-title" className="text-lg font-semibold">Offres</h2>
-        {finance.canWrite && <Button onClick={() => { setNotice(''); setOpen({ offer: null }); }}><Plus aria-hidden="true" />Nouvelle offre</Button>}
-      </div>
-      {finance.offers.length === 0 && (
-        <div className="rounded-xl border border-dashed p-10 text-center">
-          <Calculator className="mx-auto size-8 text-muted-foreground" aria-hidden="true" />
-          <p className="mt-3 font-medium">Aucune offre financière</p>
-          <p className="mt-1 text-sm text-muted-foreground">Créez une offre pour produire le BPU et le DQE au format Excel.</p>
-        </div>
-      )}
+  if (open && finance) return (
+    <WorkspacePage>
+      <Button variant="ghost" size="sm" onClick={() => { setOpen(null); setNotice(''); }}><ArrowLeft aria-hidden="true" />Toutes les offres</Button>
+      {messages}
+      <FinancialEditor key={open.offer ? `${open.offer.id}-${open.offer.version}-${open.offer.currentVersion}-${open.offer.status}` : 'new'} companyId={companyId} finance={finance} offer={open.offer} onSaved={saved} onVersion={version => { setNotice(''); void openOffer(open.offer!.id, version); }} />
+    </WorkspacePage>
+  );
+
+  return (
+    <WorkspacePage>
+      <PageHeader title="Offres financières" description="Bordereau des prix unitaires (BPU) et devis quantitatif estimatif (DQE). Les coûts internes et les marges restent dans l’entreprise : aucun fichier exporté ne les contient."
+        actions={finance && can('finance:write') && <Button onClick={() => { setNotice(''); setOpen({ offer: null }); }}><Plus aria-hidden="true" />Nouvelle offre</Button>} />
+      {messages}
+      {query.isPending && <LoadingState label="Chargement des offres…" />}
+      {query.isError && <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />}
+      {finance?.offers.length === 0 && <EmptyState icon={Calculator} title="Aucune offre financière">Créez une offre pour produire le BPU et le DQE au format Excel.</EmptyState>}
       <ul className="space-y-2">
-        {finance.offers.map(offer => (
+        {finance?.offers.map(offer => (
           <li key={offer.id}>
-            <button type="button" disabled={busy} onClick={() => { setNotice(''); void openOffer(offer.id); }} className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4 text-left shadow-sm outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60">
+            <button type="button" disabled={busy} onClick={() => { setNotice(''); void openOffer(offer.id); }} className="flex w-full flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:opacity-60">
               <span className="min-w-0"><span className="block font-medium break-words">{offer.title}</span><span className="text-sm text-muted-foreground">Version {offer.currentVersion} · modifiée le {new Date(offer.updatedAt).toLocaleDateString('fr-FR')}</span></span>
               <span className="flex items-center gap-3"><span className="text-sm font-medium tabular-nums">{offer.grossMinor !== null && formatAmount(offer.grossMinor, offer.currency)}</span><OfferStatus status={offer.status} /></span>
             </button>
           </li>
         ))}
       </ul>
-    </section>
-    <TaxRules companyId={companyId} finance={finance} onChanged={load} />
-  </>;
+      {finance && <TaxRules companyId={companyId} taxRules={finance.taxRules} onChanged={reload} />}
+    </WorkspacePage>
+  );
 }

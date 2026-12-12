@@ -2,7 +2,6 @@ import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import { recordAudit } from './audit-log';
 import { currencySchema, offerLineSchema, priceScheduleSchema, type PriceSchedule } from './bpu-dqe';
-import { canAccessCompany } from './company-permissions';
 import { calculateMargin, calculateOffer, CalculationError, type OfferLine, type OfferTax } from './financial-calculation';
 import { HttpError } from './tenant-route';
 import { withTenant, type TenantTx } from './tenant-scope';
@@ -95,11 +94,8 @@ export async function changeOfferStatus(db: PrismaClient, userId: string, input:
 
 export async function listFinance(db: PrismaClient, userId: string, companyId: string) {
   return withTenant(db, userId, companyId, 'finance:read', async tx => {
-    const membership = await tx.companyMembership.findUnique({ where: { companyId_userId: { companyId, userId } } });
-    const can = (permission: 'finance:write' | 'bid:approve') => canAccessCompany({ userId, companyId, permission, membership });
     const offers = await tx.financialOffer.findMany({ where: { companyId }, orderBy: { updatedAt: 'desc' }, take: 200, select: { id: true, title: true, currency: true, status: true, currentVersion: true, updatedAt: true, bidDraftId: true, versions: { orderBy: { version: 'desc' }, take: 1, select: { netMinor: true, grossMinor: true } } } });
     return {
-      canWrite: can('finance:write'), canApprove: can('bid:approve'),
       offers: offers.map(({ versions, ...offer }) => ({ ...offer, netMinor: versions[0]?.netMinor ?? null, grossMinor: versions[0]?.grossMinor ?? null })),
       taxRules: await tx.taxRule.findMany({ where: { companyId, active: true }, orderBy: { createdAt: 'asc' }, take: 100, select: { id: true, label: true, rateBasisPoints: true, validatedAt: true } }),
       bids: await tx.bidDraft.findMany({ where: { companyId }, orderBy: { updatedAt: 'desc' }, take: 100, select: { id: true, title: true } }),

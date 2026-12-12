@@ -35,7 +35,7 @@ class Styles {
       const font = Styles.position(this.fonts, this.font(style));
       const fill = style.fill ? Styles.position(this.fills, `<fill><patternFill patternType="solid"><fgColor rgb="FF${style.fill}"/><bgColor indexed="64"/></patternFill></fill>`) : 0;
       const format = style.format ? 164 + Styles.position(this.formats, style.format) : 0;
-      return `<xf numFmtId="${format}" fontId="${font}" fillId="${fill}" borderId="${style.border ? 1 : 0}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"${style.align ? ` horizontal="${style.align}"` : ''}${style.wrap ? ' wrapText="1"' : ''}/></xf>`;
+      return `<xf numFmtId="${format}" fontId="${font}" fillId="${fill}" borderId="${style.border ? 1 : 0}" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment vertical="center"${style.align ? ` horizontal="${style.align}"` : ''}${style.border && style.align === 'left' ? ' indent="1"' : ''}${style.wrap ? ' wrapText="1"' : ''}/></xf>`;
     });
     const side = (name: string) => `<${name} style="thin"><color rgb="FFCBD2D9"/></${name}>`;
     const formats = this.formats.length ? `<numFmts count="${this.formats.length}">${this.formats.map((code, index) => `<numFmt numFmtId="${164 + index}" formatCode="${xmlText(code)}"/>`).join('')}</numFmts>` : '';
