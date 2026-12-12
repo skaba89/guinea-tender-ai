@@ -30,7 +30,11 @@ export async function api<T>(path: string, init: { method?: 'GET' | 'POST'; quer
     throw new ApiError(0, 'Connexion impossible : vérifiez le réseau.', {});
   }
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new ApiError(response.status, messages[response.status] ?? 'Une erreur est survenue. Réessayez.', body && typeof body === 'object' ? body : {});
+  if (!response.ok) {
+    // A refusal with a code carries a message written for the user; the others are generic.
+    const explained = typeof body?.code === 'string' && typeof body.error === 'string' ? body.error : null;
+    throw new ApiError(response.status, explained ?? messages[response.status] ?? 'Une erreur est survenue. Réessayez.', body && typeof body === 'object' ? body : {});
+  }
   return body as T;
 }
 
