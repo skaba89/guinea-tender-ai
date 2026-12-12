@@ -42,5 +42,5 @@ export async function createNotice(admin: PrismaClient, overrides: Record<string
     sourceId: 'fixture', externalReference: reference, title: 'Fourniture informatique reseau', issuer: 'Acheteur de test', sourceUrl: 'https://example.invalid/avis',
     country: 'GN', fetchedAt: fetchedAt.toISOString(), publishedAt: null, deadlineAt: new Date(Date.now() + 20 * 86400000).toISOString(), status: 'open', provenance: 'verified_source', ...overrides,
   };
-  return admin.tenderObservationVersion.create({ data: { identity: reference, fingerprint: reference, sourceId: 'fixture', externalReference: reference, provenance: payload.provenance as string, payloadJson: JSON.stringify(payload), fetchedAt } });
+  return admin.tenderObservationVersion.create({ data: { identity: JSON.stringify([payload.sourceId, reference]), fingerprint: reference, sourceId: 'fixture', externalReference: reference, provenance: payload.provenance as string, payloadJson: JSON.stringify(payload), fetchedAt } });
 }

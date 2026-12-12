@@ -22,7 +22,8 @@ function draftNotice(input: FactoryInput, own: string[]) {
 }
 
 export function memoirDocument(input: FactoryInput): FactoryDocument {
-  // Approving the bid accepts the sections it leaves out; the control sheet still lists them.
+  // Approving a bid does not check its sections. The copy for the buyer does not name the missing ones;
+  // the page, the manifest and the control sheet do.
   const missing = input.bid.approvedVersion === null ? input.missingSections.length : 0, open = input.sections.filter(section => !section.validated).length;
   return {
     kicker: 'Mémoire technique', title: input.tender.title, company: input.company.legalName, reference: reference(input),
@@ -159,7 +160,7 @@ export function pointsToCheck(input: FactoryInput): string[] {
     ...(input.requirements.length ? [] : ['Aucune exigence extraite du dossier n’est rattachée à la candidature.']),
     ...(input.requirements.some(requirement => !requirement.validated) ? ['Des exigences n’ont pas été relues.'] : []),
     ...(unanswered ? [`${unanswered} exigence(s) non facultative(s) ne sont citées par aucune section du mémoire.`] : []),
-    ...(!input.schedule ? ['Aucune offre financière n’est jointe.'] : input.schedule.validated ? [] : ['L’offre financière n’est pas validée.']),
+    ...(!input.schedule ? ['Aucune offre financière n’est jointe.'] : input.schedule.validated ? [] : ['L’offre financière est encore en brouillon.']),
     ...missingLetterFields(input.letter).map(field => `Lettre de soumission : ${field} à compléter.`),
     ...(input.pieces.length ? [] : ['Aucune pièce administrative n’est jointe.']),
     ...input.pieces.flatMap(piece => piece.validity === 'expired' ? [`Pièce « ${piece.label} » expirée le ${day(piece.expiresOn!)}.`] : piece.validity === 'expiring' ? [`Pièce « ${piece.label} » : expire le ${day(piece.expiresOn!)}.`] : piece.validity === 'not_yet_valid' ? [`Pièce « ${piece.label} » : pas encore valable.`] : piece.validity === 'expiry_unknown' ? [`Pièce « ${piece.label} » : date d’expiration non renseignée.`] : []),
@@ -171,7 +172,7 @@ export function controlDocument(input: FactoryInput, files: readonly { path: str
   return {
     kicker: 'Fiche de contrôle interne', title: input.tender.title, company: input.company.legalName, reference: reference(input), draft: null,
     blocks: [
-      { type: 'notice', text: 'Document interne à l’entreprise. À retirer du dossier avant toute remise.' },
+      { type: 'notice', text: 'Document interne à l’entreprise. À retirer du dossier avant toute remise, ainsi que manifest.json, qui nomme les sections absentes ou non validées.' },
       paragraph(input.bid.approvedVersion === null ? 'Candidature non approuvée au moment de la production.' : `Candidature approuvée en version ${input.bid.approvedVersion}${input.bid.approvedAt ? `, le ${longDay(input.bid.approvedAt)}` : ''}.`),
       paragraph('Aucun envoi n’est effectué par Tender360 : la remise du dossier reste à la charge de l’entreprise.'),
       heading('Points à vérifier'), points.length ? { type: 'list', ordered: false, items: points } : paragraph('Aucun point relevé automatiquement. La relecture humaine reste nécessaire.'),

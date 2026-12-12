@@ -38,11 +38,12 @@ export function createRenderer(root: string, options: { timeoutMs?: number; sile
       for (const deadline = Date.now() + timeoutMs; Date.now() < deadline; await pause(150)) {
         const bytes = await readOutput(pdf, MAX_PDF_BYTES);
         if (bytes) {
-          if (bytes.subarray(0, 5).toString('latin1') !== '%PDF-') throw new ProductionError('render_failed');
+          // Complete from its first line to its last: a cut file is a failure, never a document.
+          if (bytes.subarray(0, 5).toString('latin1') !== '%PDF-' || !bytes.subarray(-1024).includes('%%EOF')) throw new ProductionError('render_failed');
           return bytes;
         }
         const reason = (await readOutput(failure, 1000))?.toString() ?? null;
-        if (reason !== null) throw new ProductionError(reason.trim() === 'render_timeout' ? 'render_timeout' : 'render_failed');
+        if (reason !== null) throw new ProductionError(['render_timeout', 'render_too_large'].includes(reason.trim()) ? reason.trim() : 'render_failed');
         if (!await alive()) throw new ProductionError('renderer_unavailable');
       }
       throw new ProductionError('render_timeout');

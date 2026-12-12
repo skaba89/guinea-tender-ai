@@ -15,6 +15,7 @@ import { depositDocument } from '../vault-repository';
 import type { VaultConfig } from '../vault-keyring';
 import { freezeInput, readPreparation, type DocumentRequest } from './prepare';
 import { ProductionError } from './produce';
+import { remarks } from './remarks';
 import { changeDocumentJob, claimDocumentJob, enqueueDocument, expireDocumentOutputs, LEASE_MS, listDocumentJobs, openDocumentOutput, releaseDocumentJob, renewLease, runDocumentJob } from './queue';
 
 let directory: string, db: PrismaClient, storage: VaultConfig, a: string, b: string, bid: string, foreignBid: string;
@@ -57,7 +58,13 @@ test('the frozen content comes from the company, the bid and the permissions of 
   expect(await readPreparation(db, 'member', a, bid)).toMatchObject({ offers: [{ id: offer.id }], pieces: [{ id: piece.id, validity: 'expired' }] });
 
   await db.bidDraft.update({ where: { id: bid }, data: { stage: 'approved', version: 12 } });
-  expect((await freezeInput(db, 'member', ask())).bid).toMatchObject({ stage: 'approved', approvedVersion: 12 });
+  const approved = await freezeInput(db, 'member', ask());
+  expect(approved.bid).toMatchObject({ stage: 'approved', approvedVersion: 12 });
+  // The approval did not look at the sections: the unvalidated one is still there, and said to be so.
+  expect(approved.sections.find(section => section.key === 'schedule')).toMatchObject({ validated: false });
+  const page = await readPreparation(db, 'member', a, bid);
+  expect(page.sections.find(section => section.title === 'Méthodologie')).toMatchObject({ validated: true, unverified: ['Texte validé.'] });
+  expect(remarks({ ...page, pieces: [] }, 'draft').join()).toContain('non validées : Planning');
   await db.bidDraft.update({ where: { id: bid }, data: { stage: 'drafting' } });
 
   expect(await status(freezeInput(db, 'viewer', ask()))).toBe(403);

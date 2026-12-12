@@ -16,6 +16,7 @@ Le worker ne reçoit pas le socket Docker : il dépose `in/<id>.html` dans le do
 
 - Le contenu est figé au moment de la demande (`inputJson`, avec son empreinte). Le worker n'a pas accès aux offres financières : il ne reçoit que la vue destinée à l'acheteur, sans coût ni marge.
 - Un document est un **brouillon** tant que la candidature n'est pas approuvée, ou que la pièce elle-même n'est pas validée. Le manifeste indique la version approuvée (`bid.approvedVersion`), ou `null`.
+- L'approbation ne contrôle ni les sections ni l'offre. La page, le manifeste (`memoir`, `financialOffer`) et la fiche de contrôle nomment les sections absentes ou non validées, les affirmations sans source et une offre encore en brouillon. Une section non validée laisse le mémoire et le dossier en « brouillon », même après approbation. Retirez du dossier la fiche de contrôle et `manifest.json` avant la remise.
 - Bail de 3 minutes, renouvelé pendant le travail. Après trois interruptions, la demande échoue. Une annulation prend effet à l'étape suivante.
 - Les fichiers produits sont chiffrés avec le trousseau du coffre et effacés, avec leur contenu figé, après 30 jours. Gardez donc une ancienne clé dans `VAULT_KEYS` au moins 30 jours après une rotation.
 - Tender360 n'envoie rien à l'acheteur.
@@ -29,7 +30,7 @@ docker build -f deploy/document-worker/Dockerfile -t tender360-render .
 docker build -f deploy/document-worker/Dockerfile.queue -t tender360-document-worker .
 
 docker run -d --name render --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
-  --memory 1g --cpus 1 --pids-limit 64 --tmpfs /tmp:rw,noexec,nosuid,size=64m \
+  --memory 700m --memory-swap 700m --cpus 1 --pids-limit 64 --tmpfs /tmp:rw,noexec,nosuid,size=64m \
   -v <échange>:/exchange tender360-render /app/render-service.py /exchange
 
 docker run -d --name document-worker --read-only --cap-drop ALL --security-opt no-new-privileges --memory 512m --cpus 1 \
@@ -40,9 +41,23 @@ docker run -d --name document-worker --read-only --cap-drop ALL --security-opt n
 
 Le worker et le moteur PDF s'exécutent sous l'utilisateur 10001, propriétaire du dossier d'échange. L'application web doit pouvoir lire `DOCUMENT_FACTORY_ROOT`, et le worker lire `VAULT_STORAGE_ROOT` : donnez-leur le même propriétaire.
 
+## Mémoire du moteur PDF
+
+700 Mio, sans swap. Chaque document a son propre plafond, 128 Mio sous celui du conteneur : il est arrêté avant que le noyau n'intervienne. L'utilisateur lit alors « document trop volumineux, aucun fichier n'a été produit » et peut relancer. Le journal du moteur indique le pic de chaque document.
+
+| Document | Pic mesuré |
+|---|---|
+| Documents de démonstration | 69 à 72 Mio |
+| Matrice de 200 exigences | 107 Mio |
+| Offre de 300 lignes | 180 Mio |
+| Matrice de 1 000 exigences | 264 Mio |
+| Mémoire de 8 sections de 20 000 caractères | 269 Mio |
+| 100 000 tableaux (abus) | arrêté à 517 Mio |
+
 ## Contrôles
 
 - `bun test src/lib/document-factory`
 - `bun scripts/test-pdf-dossier.ts <cible.zip> [draft]` puis `python scripts/verify-pdf-dossier.py <cible.zip> [draft]`
+- `python scripts/verify-proposal-pdf.py` : rendu, arrêt d'un document trop volumineux, document suivant produit
 - `bun scripts/test-document-queue-postgres.ts`, sur une base jetable, avec les deux rôles restreints
 - Dossier extrait : `sha256sum -c SHA256SUMS`

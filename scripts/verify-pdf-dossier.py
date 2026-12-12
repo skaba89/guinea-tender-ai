@@ -29,6 +29,8 @@ with ZipFile(sys.argv[1]) as z:
     produced = [state for state in states.values() if state in ("brouillon", "validé")]
     assert manifest["status"] == ("brouillon" if draft else "approuvé")
     assert manifest["bid"]["approvedVersion"] == (None if draft else 7)
+    assert manifest["financialOffer"]["status"] == ("brouillon" if draft else "validée")
+    assert bool(manifest["memoir"]["unvalidatedSections"]) == draft and bool(manifest["memoir"]["missingSections"]) == draft
     assert len(produced) == 9 and set(produced) == {"brouillon" if draft else "validé"}, states
 
     for path in names:

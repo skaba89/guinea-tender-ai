@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label';
 import { ErrorState, Panel } from '@/components/workspace-ui';
 import { api, errorMessage } from '@/lib/api-client';
 import { documentKinds, type DocumentKind } from '@/lib/document-factory/kinds';
+import { remarks } from '@/lib/document-factory/remarks';
 import { vaultKinds } from '@/lib/vault-kinds';
 
 const groups: { title: string; kinds: DocumentKind[] }[] = [
@@ -22,20 +23,6 @@ const formats = { docx: 'Word', pdf: 'PDF', xlsx: 'Excel', zip: 'ZIP' } as const
 const validityNotes: Record<string, string> = { expired: 'expirée', expiring: 'expire bientôt', not_yet_valid: 'pas encore valable', expiry_unknown: 'expiration non renseignée' };
 const formatDay = (value: string) => value.split('-').reverse().join('/');
 
-function remarks({ bid, sections, missingSections, requirements }: Preparation, offerStatus: string | undefined) {
-  const drafts = sections.filter(section => !section.validated).length, claims = sections.reduce((total, section) => total + section.unverified, 0);
-  return [
-    ...(bid.stage === 'approved' ? [] : ['Candidature non approuvée : tous les documents porteront la mention « Brouillon ».']),
-    ...(missingSections.length ? [`Mémoire, sections ${bid.stage === 'approved' ? 'absentes' : 'à rédiger'} : ${missingSections.join(', ')}.`] : []),
-    ...(drafts ? [`Mémoire : ${drafts} section(s) non validée(s).`] : []),
-    ...(claims ? [`Mémoire : ${claims} affirmation(s) sans source. Elles sont listées dans la fiche de contrôle du dossier.`] : []),
-    ...(requirements.total === 0 ? ['Aucune exigence du DAO : pas de matrice de conformité.'] : []),
-    ...(requirements.total > requirements.validated ? [`${requirements.total - requirements.validated} exigence(s) non relue(s).`] : []),
-    ...(requirements.unanswered ? [`${requirements.unanswered} exigence(s) non citée(s) dans le mémoire.`] : []),
-    ...(offerStatus === undefined ? ['Aucune offre financière choisie.'] : offerStatus === 'validated' ? [] : ['Offre financière non validée.']),
-  ];
-}
-
 export function PreparationForm({ companyId, preparation, onRequested }: { companyId: string; preparation: Preparation; onRequested: () => Promise<void> }) {
   const { bid, offers, pieces, sections, requirements } = preparation;
   const [offerId, setOfferId] = useState(offers[0]?.id ?? '');
@@ -45,6 +32,7 @@ export function PreparationForm({ companyId, preparation, onRequested }: { compa
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const points = remarks(preparation, offers.find(offer => offer.id === offerId)?.status);
+  const claims = sections.filter(section => section.unverified.length);
   const unavailable = (kind: DocumentKind) => kind.startsWith('memoir') ? sections.length === 0 : kind.startsWith('compliance') ? requirements.total === 0 : kind === 'offer_pdf' && !offerId;
 
   async function request(kind: DocumentKind) {
@@ -107,6 +95,18 @@ export function PreparationForm({ companyId, preparation, onRequested }: { compa
             ? <p className="flex items-start gap-2 text-sm"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-700" aria-hidden="true" />Aucun point relevé automatiquement. La relecture humaine reste nécessaire.</p>
             : <ul className="space-y-2 text-sm">{points.map(point => <li key={point} className="flex items-start gap-2"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-amber-700" aria-hidden="true" /><span>{point}</span></li>)}</ul>}
         </Panel>
+        {claims.length > 0 && (
+          <Panel title="Affirmations sans source" description="Aucune référence approuvée ne les confirme. Vérifiez-les avant de produire le mémoire.">
+            <ul className="max-h-96 space-y-4 overflow-y-auto text-sm" tabIndex={0} aria-label="Affirmations sans source">
+              {claims.map(section => (
+                <li key={section.title}>
+                  <p className="font-medium">{section.title} <span className="font-normal text-muted-foreground">· {section.validated ? 'acceptées à la validation' : 'section non validée'}</span></p>
+                  <ul className="mt-1 list-disc space-y-1 pl-5 break-words">{section.unverified.map((claim, index) => <li key={index}>{claim}</li>)}</ul>
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )}
         <Panel title="Produire">
           <div className="space-y-4">
             {error && <ErrorState message={error} />}

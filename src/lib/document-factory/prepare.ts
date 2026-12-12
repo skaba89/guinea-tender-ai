@@ -49,7 +49,7 @@ export async function readPreparation(db: PrismaClient, userId: string, companyI
     const bid = await loadBid(tx, companyId, bidDraftId), { sections, missingSections, requirements } = await loadContent(tx, companyId, bidDraftId);
     return {
       bid: { id: bid.id, title: bid.title, stage: bid.stage, version: bid.version },
-      sections: sections.map(({ title, validated, unverified }) => ({ title, validated, unverified: unverified.length })), missingSections,
+      sections: sections.map(({ title, validated, unverified }) => ({ title, validated, unverified })), missingSections,
       requirements: { total: requirements.length, validated: requirements.filter(item => item.validated).length, unanswered: requirements.filter(item => item.mandatory !== 'no' && !item.answeredIn.length).length },
     };
   });

@@ -14,7 +14,10 @@ import time
 from pathlib import Path
 
 TIMEOUT = 90
-MEMORY = 1024 * 1024 * 1024
+MAXIMUM = 1024 * 1024 * 1024
+MINIMUM = 256 * 1024 * 1024
+RESERVE = 128 * 1024 * 1024
+TOO_LARGE = 3  # exit code of render-proposal-pdf.py
 STALE = 600
 NAME = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\.html")
 running = True
@@ -23,6 +26,22 @@ running = True
 def stop(*_):
     global running
     running = False
+
+
+def container_memory():
+    """Memory allowed to this container, or None outside one."""
+    for path in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            value = int(Path(path).read_text())
+            return value if value < 1 << 50 else None
+        except (OSError, ValueError):
+            pass
+    return None
+
+
+# A document must reach its own limit before the container reaches its own: otherwise the
+# kernel picks the victim. The reserve covers this service and the files being exchanged.
+MEMORY = max(MINIMUM, min(MAXIMUM, (container_memory() or MAXIMUM + RESERVE) - RESERVE))
 
 
 def limits():
@@ -37,23 +56,49 @@ def publish(target: Path, content: bytes):
     temporary.rename(target)
 
 
-def render(source: Path, out: Path):
+def execute(source: Path, partial: Path, alive: Path):
+    """Runs one document in its own process. Returns the result and its peak memory in MiB."""
     script = Path(__file__).with_name("render-proposal-pdf.py")
+    process = subprocess.Popen([sys.executable, str(script), str(source), str(partial)], preexec_fn=limits, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    deadline, timed_out = time.monotonic() + TIMEOUT, False
+    while True:
+        pid, status, usage = os.wait4(process.pid, os.WNOHANG)
+        if pid:
+            break
+        if not timed_out and time.monotonic() > deadline:
+            timed_out = True
+            process.kill()
+        alive.touch()
+        time.sleep(0.1)
+    process.returncode = code = os.waitstatus_to_exitcode(status)
+    peak = usage.ru_maxrss // 1024
+    if code == 0:
+        return "ok", peak
+    if timed_out or code == -signal.SIGXCPU:
+        return "render_timeout", peak
+    # TOO_LARGE: refused or out of memory, said by the script. A signal: the text layout
+    # libraries abort when an allocation fails, and the kernel kills when the container is full.
+    if code == TOO_LARGE or code < 0:
+        return "render_too_large", peak
+    return "render_failed", peak
+
+
+def render(source: Path, out: Path):
     partial = out / f"{source.stem}.partial"
     partial.unlink(missing_ok=True)
+    peak = 0
     try:
-        subprocess.run([sys.executable, str(script), str(source), str(partial)], check=True, timeout=TIMEOUT, preexec_fn=limits, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        partial.rename(out / f"{source.stem}.pdf")
-        result = "ok"
-    except subprocess.TimeoutExpired:
-        result = "render_timeout"
-    except (subprocess.CalledProcessError, OSError):
+        result, peak = execute(source, partial, out / "alive")
+        if result == "ok":
+            partial.rename(out / f"{source.stem}.pdf")
+    except OSError:
         result = "render_failed"
     if result != "ok":
+        # Never a truncated file: what the process had written is deleted, only the reason is published.
         partial.unlink(missing_ok=True)
         publish(out / f"{source.stem}.err", result.encode())
     source.unlink(missing_ok=True)
-    print(f"{source.stem} {result}", flush=True)
+    print(f"{source.stem} {result} peak={peak}MiB limit={MEMORY >> 20}MiB", flush=True)
 
 
 def main(root: Path):

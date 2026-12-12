@@ -14,7 +14,7 @@ assert "Équipe & expérience <validée>" in text
 assert "Brouillon : candidature non approuvée ; 1 section non validée ; 1 section à rédiger." in text
 assert "Moyens matériels" in text
 assert doc.sections[0].header.paragraphs[0].text.endswith("BROUILLON")
-assert [p.text for p in doc.paragraphs if p.style.name == "heading 1"][:2] == ["Équipe & expérience <validée>", "Méthodologie"]
+assert [p.text for p in doc.paragraphs if p.style.name == "Heading 1"][:2] == ["Équipe & expérience <validée>", "Méthodologie"]
 assert [cell.text for cell in doc.tables[1].rows[5].cells] == ["Recette et formation", "S16", "S17", "Procès-verbal de recette"]
 matrix = load_workbook(root / "compliance.xlsx")["Conformité"]
 formula_like = [cell for row in matrix.iter_rows() for cell in row if cell.value == "=1+1"]

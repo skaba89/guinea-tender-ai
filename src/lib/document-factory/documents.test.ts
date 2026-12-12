@@ -10,8 +10,10 @@ import { complianceWorkbook, letterDocument, memoirDocument, offerDocument, poin
 import { renderDocx } from './docx';
 import { renderHtml } from './html';
 import { factoryInputSchema } from './input';
+import { jobErrors } from './kinds';
 import { readBody } from './model';
 import { produce, type Tools } from './produce';
+import { remarks } from './remarks';
 import { createRenderer } from './renderer';
 
 const tools: Tools = { openPiece: async () => pieceBytes, progress: async () => undefined, renderPdf: async html => Buffer.from(`%PDF-${html}`) };
@@ -98,6 +100,28 @@ test('one unvalidated piece keeps an approved dossier a draft', async () => {
   expect(JSON.parse(unzip(bytes)['manifest.json'])).toMatchObject({ status: 'brouillon', bid: { approvedVersion: 7 } });
 });
 
+test('an approved bid with an unvalidated section, a missing one and a draft offer says so everywhere', async () => {
+  const input = dossierFixture(true);
+  input.sections[1].validated = false;
+  input.sections[3].unverified = ['Deux ingénieurs réseau.'];
+  input.missingSections = ['Moyens matériels'];
+  input.schedule = { ...input.schedule!, validated: false };
+  const { bytes, name } = await produce('dossier_zip', input, tools), files = unzip(bytes), manifest = JSON.parse(files['manifest.json']);
+  expect(name).toContain('BROUILLON');
+  expect(manifest).toMatchObject({
+    status: 'brouillon', bid: { approvedVersion: 7 }, financialOffer: { version: 3, status: 'brouillon' },
+    memoir: { missingSections: ['Moyens matériels'], unvalidatedSections: ['Méthodologie'], unsourcedClaims: [{ section: 'Moyens humains', count: 1 }] },
+  });
+  expect(manifest.files.find((file: { path: string }) => file.path === '02_Memoire_technique.docx').status).toBe('brouillon');
+  expect(files['02_Memoire_technique.pdf']).toContain('Section en brouillon, non validée.');
+  for (const text of ['« Moyens matériels » absente', '« Méthodologie » non validée', 'Deux ingénieurs réseau.', 'encore en brouillon']) expect(files['99_Interne_a_retirer/Fiche_de_controle.pdf']).toContain(text);
+
+  const shown = remarks({
+    bid: { id: 'b', title: 'B', stage: 'approved', version: 7 }, sections: input.sections, missingSections: input.missingSections, requirements: { total: 1, validated: 1, unanswered: 0 }, offers: [], pieces: [],
+  }, 'draft').join('\n');
+  for (const text of ['absentes : Moyens matériels', 'non validées : Méthodologie', '1 affirmation(s) sans source', 'Offre financière encore en brouillon']) expect(shown).toContain(text);
+});
+
 test('claims without a source and expired pieces reach the control sheet', () => {
   const input = dossierFixture(true);
   input.sections[0].unverified = ['Nous avons équipé dix sites.'];
@@ -123,7 +147,11 @@ test('the renderer exchanges whole files, refuses links and reports an engine th
       await reply(name.slice(0, -5), await readFile(join(inbox, name), 'utf8'));
       return result;
     };
-    expect(await answer((id, html) => writeFile(join(out, `${id}.pdf`), `%PDF-${html}`))).toBe('%PDF-<p>page</p>');
+    expect(await answer((id, html) => writeFile(join(out, `${id}.pdf`), `%PDF-${html}%%EOF`))).toBe('%PDF-<p>page</p>%%EOF');
+    // A file cut before its end is refused, not handed over.
+    expect(await answer((id, html) => writeFile(join(out, `${id}.pdf`), `%PDF-${html}`))).toBe('render_failed');
+    expect(await answer(id => writeFile(join(out, `${id}.err`), 'render_too_large'))).toBe('render_too_large');
+    expect(jobErrors.render_too_large).toContain('aucun fichier n’a été produit');
     expect(await answer(id => writeFile(join(out, `${id}.pdf`), 'not a pdf'))).toBe('render_failed');
     expect(await answer(id => writeFile(join(out, `${id}.err`), 'render_timeout'))).toBe('render_timeout');
     expect(await answer(id => symlink(join(root, 'secret'), join(out, `${id}.pdf`)))).not.toContain('secret');

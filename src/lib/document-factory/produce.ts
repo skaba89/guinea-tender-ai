@@ -65,7 +65,12 @@ async function dossier(input: FactoryInput, tools: Tools) {
     format: 'tender360-dossier/1', status: draft ? 'brouillon' : 'approuvé', producedAt: input.requestedAt,
     company: input.company.legalName, tender: { reference: input.tender.reference, title: input.tender.title, issuer: input.tender.issuer },
     bid: { id: input.bid.id, stage: input.bid.stage, version: input.bid.version, approvedVersion: input.bid.approvedVersion, approvedAt: input.bid.approvedAt },
-    financialOfferVersion: input.schedule?.version ?? null,
+    memoir: {
+      missingSections: input.missingSections,
+      unvalidatedSections: input.sections.filter(section => !section.validated).map(section => section.title),
+      unsourcedClaims: input.sections.filter(section => section.unverified.length).map(section => ({ section: section.title, count: section.unverified.length })),
+    },
+    financialOffer: input.schedule && { version: input.schedule.version, status: input.schedule.validated ? 'validée' : 'brouillon' },
     submission: 'Aucune remise n’est effectuée par Tender360.',
     files: entries.map(({ path, bytes, status }) => ({ path, sha256: digest(bytes), bytes: bytes.length, status })),
   };

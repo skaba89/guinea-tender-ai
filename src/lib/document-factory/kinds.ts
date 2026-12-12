@@ -21,6 +21,7 @@ export type JobStatus = keyof typeof jobStatuses;
 export const jobErrors: Record<string, string> = {
   renderer_unavailable: 'Le moteur PDF ne répond pas. Relancez plus tard.',
   render_timeout: 'La mise en page a dépassé le temps autorisé.',
+  render_too_large: 'Le document est trop volumineux pour la mise en page PDF : aucun fichier n’a été produit. Réduisez les textes ou les tableaux puis refaites la demande, ou choisissez Word ou Excel.',
   render_failed: 'La mise en page PDF a échoué.',
   piece_unreadable: 'Une pièce du coffre ne peut pas être ouverte : son intégrité n’est pas garantie.',
   worker_lost: 'La production s’est interrompue plusieurs fois.',
