@@ -193,7 +193,7 @@ test('a file sent without a bid is attached once and the bid stays in the addres
   await expect(owner.getByText('Aucun dossier pour cette candidature')).toBeVisible();
   await expect(owner.getByLabel('Candidature concernée')).toHaveValue(later.id);
   await owner.goto('/workspace/compliance?draft=inconnue');
-  await expect(owner.getByText(fileName).first()).toBeVisible();
+  await expect(owner.getByText('Candidature : [Fictif] Dossier à rattacher')).toBeVisible();
   await owner.goto('/workspace/memoir?draft=inconnue');
   await expect(owner.getByRole('navigation', { name: 'Sections du mémoire' })).toBeVisible();
   await expect(owner.getByRole('alert').filter({ hasText: /\S/ })).toHaveCount(0);
