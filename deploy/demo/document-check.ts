@@ -61,6 +61,8 @@ async function download(id: string, name: string, seconds: number) {
 }
 
 await download((await request()).id, 'normal', 120);
+// After a worker that died, the engine erases them itself within 10 minutes.
+check('the texts do not stay in the exchange directory', docker('exec', 'tender360-demo-tender360-demo-render-1', 'find', '/data/exchange', '-type', 'f') === '/data/exchange/out/alive');
 
 const stopped = await request();
 await waitFor(stopped.id, ['running'], 60);
