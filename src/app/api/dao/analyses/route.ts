@@ -38,8 +38,8 @@ export async function POST(request: NextRequest) {
     if (!manual) {
       if (!daoGatewayOcrEnabled()) throw new HttpError(503, readingErrors[503], { code: 'reading_unavailable' });
       const quota = await reserveCompanyUsage(db, companyId, 'monthlyAiRuns');
-      // 402 and not 403: the role is not the cause, and the page shows this text.
-      if (!quota.allowed) throw new HttpError(quota.reason === 'quota_exhausted' ? 429 : 402, quota.reason === 'quota_exhausted' ? 'Le quota mensuel d’analyses est atteint.' : 'L’abonnement ne permet pas la lecture automatique.', { code: 'quota' });
+      // 409 and not 403: the role is not the cause, and the page shows this text.
+      if (!quota.allowed) throw new HttpError(quota.reason === 'quota_exhausted' ? 429 : 409, quota.reason === 'quota_exhausted' ? 'Le quota mensuel d’analyses est atteint.' : 'L’abonnement ne permet pas la lecture automatique.', { code: 'quota' });
       const result = await extractDaoWithGateway(file).catch(error => {
         if (error instanceof DaoOcrError) throw new HttpError(error.status, readingErrors[error.status], { code: 'reading_failed' });
         throw error;
