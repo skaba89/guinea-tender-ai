@@ -167,8 +167,8 @@ test('new opportunities: one digest, only relevant notices collected after conse
   const title = `Fourniture informatique ${randomUUID()}`;
   await createNotice(database.admin, { title });
   await createNotice(database.admin, { title: 'Construction de route' });
-  await planNotifications(database.worker);
-  await planNotifications(database.worker);
+  expect(await planNotifications(database.worker)).toEqual({ created: 1, failures: [] });
+  expect(await planNotifications(database.worker)).toEqual({ created: 0, failures: [] });
   const digests = await rows();
   expect(digests.length).toBe(1);
   expect(JSON.parse(digests[0].payloadJson).lines[0]).toBe(title);
