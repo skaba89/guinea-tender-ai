@@ -1,30 +1,24 @@
 /// <reference types="bun-types" />
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { PrismaClient } from '@prisma/client';
-import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import type { PrismaClient } from '@prisma/client';
 import { NextRequest } from 'next/server';
 import { POST as remove } from '../app/api/dao/analyses/delete/route';
 import { GET as detail } from '../app/api/dao/analyses/detail/route';
 import { POST as review } from '../app/api/dao/analyses/review/route';
 import { GET as list, POST as upload } from '../app/api/dao/analyses/route';
 import { POST as step } from '../app/api/dao/analyses/step/route';
-import { analyseNextBatch, DaoAnalysisError, deleteAnalysis, readPage, reviewRequirements, storeReadPages } from './dao-analysis';
+import { analyseNextBatch, DaoAnalysisError, deleteAnalysis, pastePage, readPage, reviewRequirements, storeReadPages } from './dao-analysis';
 import { GatewayError, type GatewayAnswer } from './dsig-gateway';
 import { withCompanyScope } from './tenant-scope';
+import { openTestDatabase } from '../test-support/database';
 
-let dir: string, db: PrismaClient, own: string, other: string;
+let db: PrismaClient, admin: PrismaClient, close: () => Promise<void>, own: string, other: string;
 beforeAll(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'tender360-dao-'));
-  const url = 'file:' + join(dir, 'test.db');
-  execFileSync('bun', ['x', 'prisma', 'db', 'push', '--skip-generate'], { env: { ...process.env, DATABASE_URL: url }, stdio: 'pipe' });
-  db = new PrismaClient({ datasourceUrl: url });
-  own = (await db.company.create({ data: { legalName: 'A', country: 'GN', profileJson: '{}' } })).id;
-  other = (await db.company.create({ data: { legalName: 'B', country: 'GN', profileJson: '{}' } })).id;
+  ({ db, admin, close } = await openTestDatabase());
+  own = (await admin.company.create({ data: { legalName: 'A', country: 'GN', profileJson: '{}' } })).id;
+  other = (await admin.company.create({ data: { legalName: 'B', country: 'GN', profileJson: '{}' } })).id;
 }, 60_000);
-afterAll(async () => { await db.$disconnect(); await rm(dir, { recursive: true, force: true }); });
+afterAll(() => close());
 
 let files = 0;
 const page = (number: number, text: string) => ({ page: number, text, method: 'text_layer', confidence: null, reason: null });
@@ -46,7 +40,7 @@ test('the model designates passages, word rules complete it and every quote is v
     [1, 'Le candidat doit fournir une attestation fiscale.', 'rule', 'administrative', 'yes', 'pending'],
     [2, 'Deux camions-bennes sur le chantier.', 'model', 'technical', 'yes', 'pending'],
   ]);
-  expect(await db.auditEvent.count({ where: { entityId: stored.id, action: 'dao.analysed' } })).toBe(1);
+  expect(await admin.auditEvent.count({ where: { entityId: stored.id, action: 'dao.analysed' } })).toBe(1);
 });
 
 test('a failure keeps the work done, the analysis resumes at the same batch and works without any model', async () => {
@@ -105,7 +99,7 @@ test('a long document arrives in several files, each once, with continuous page 
   const both = await store([page(1, 'Le candidat doit joindre ses statuts.')], { analysisId: stored.id });
   expect(both.pages.map(item => [item.page, item.part])).toEqual([[1, 0], [2, 1]]);
   expect(await code(store(Array.from({ length: 299 }, (_, index) => page(index + 1, 'x')), { analysisId: stored.id }))).toBe('too_many_pages');
-  expect(await withCompanyScope(db, own, tx => readPage(tx, own, stored.id, 2))).toEqual({ page: 2, text: 'Le candidat doit joindre ses statuts.' });
+  expect(await withCompanyScope(db, own, tx => readPage(tx, own, stored.id, 2))).toEqual({ page: 2, text: 'Le candidat doit joindre ses statuts.', remaining: [{ text: 'Le candidat doit joindre ses statuts.', title: 'Le candidat doit joindre ses statuts.', section: 'administrative', mandatory: 'yes' }] });
 });
 
 test('decisions are human, traced, and refused on a stale screen', async () => {
@@ -120,12 +114,12 @@ test('decisions are human, traced, and refused on a stale screen', async () => {
   expect(validated.summary).toMatchObject({ validated: 1, toJustify: 1, unmet: 0 });
   const optional = await decide(validated.revision, { mandatory: 'no' });
   const back = await decide(optional.revision, { mandatory: 'yes' });
-  const traces = await db.auditEvent.findMany({ where: { entityId: stored.id, action: 'dao.mandatory_changed' }, orderBy: { createdAt: 'asc' } });
+  const traces = await admin.auditEvent.findMany({ where: { entityId: stored.id, action: 'dao.mandatory_changed' }, orderBy: { createdAt: 'asc' } });
   expect(traces.map(trace => [trace.actorId, JSON.parse(trace.detailsJson)])).toEqual([['bob', { requirementId: item.id, from: 'yes', to: 'no' }], ['bob', { requirementId: item.id, from: 'no', to: 'yes' }]]);
-  const foreign = await db.knowledgeContent.create({ data: { companyId: other, title: 'B', text: 'texte', approved: true } });
-  const unapproved = await db.knowledgeContent.create({ data: { companyId: own, title: 'A', text: 'texte' } });
+  const foreign = await admin.knowledgeContent.create({ data: { companyId: other, title: 'B', text: 'texte', approved: true } });
+  const unapproved = await admin.knowledgeContent.create({ data: { companyId: own, title: 'A', text: 'texte' } });
   for (const id of [foreign.id, unapproved.id]) expect(await code(decide(back.revision, { evidence: { kind: 'knowledge', id } }))).toBe('evidence_not_found');
-  const proof = await db.vaultDocument.create({ data: { companyId: own, kind: 'tax', label: 'Quitus fiscal', createdBy: 'alice' } });
+  const proof = await admin.vaultDocument.create({ data: { companyId: own, kind: 'tax', label: 'Quitus fiscal', createdBy: 'alice' } });
   const justified = await decide(back.revision, { compliance: 'met', evidence: { kind: 'vault', id: proof.id } });
   expect(justified.requirements[0].evidence).toEqual({ kind: 'vault', id: proof.id, label: 'Quitus fiscal' });
   expect(justified.summary.toJustify).toBe(0);
@@ -153,22 +147,67 @@ test('a document that was not read accepts typed requirements, marked as not com
   expect(await store([page(1, 'Le candidat doit signer.')], { bytes, analysisId: stored.id })).toMatchObject({ status: 'pending', requirements: [{ compared: false }] });
 });
 
+test('without the reading service, a pasted page is searched and its quotes are compared', async () => {
+  const bytes = new TextEncoder().encode('sans service');
+  const stored = await store([], { bytes });
+  const paste = (number: number, text: string) => withCompanyScope(db, own, tx => pastePage(tx, { companyId: own, userId: 'alice', id: stored.id, page: number, text }));
+  const add = (revision: number, number: number, quote: string) => withCompanyScope(db, own, tx => reviewRequirements(tx, { companyId: own, userId: 'alice', id: stored.id, revision, changes: [], add: { title: 'Ajout', section: 'technical', mandatory: 'yes', page: number, quote } }));
+  await paste(4, 'Le candidat doit joindre ses statuts. Le bureau est ouvert le lundi.');
+  const second = await paste(2, 'Le candidat doit signer son offre.');
+  expect(second).toMatchObject({ status: 'manual', engine: 'rules', metrics: { modelCalls: 0 } });
+  expect(second.pages.map(item => item.page)).toEqual([2, 4]);
+  expect(second.requirements.map(item => [item.page, item.quote, item.review, item.compared, item.origin])).toEqual([
+    [4, 'Le candidat doit joindre ses statuts.', 'pending', true, 'rule'], [2, 'Le candidat doit signer son offre.', 'pending', true, 'rule'],
+  ]);
+  const fixed = await paste(2, 'Le candidat doit signer et dater son offre.');
+  expect(fixed.requirements.filter(item => item.page === 2).map(item => item.quote)).toEqual(['Le candidat doit signer et dater son offre.']);
+  expect(await code(add(fixed.revision, 2, 'Une phrase absente.'))).toBe('quote_not_found');
+  const typed = await add(fixed.revision, 2, 'dater son offre');
+  expect(typed.requirements.at(-1)).toMatchObject({ page: 2, compared: true });
+  expect(await code(paste(2, 'Autre texte.'))).toBe('page_reviewed');
+  expect((await add(typed.revision, 9, 'Passage d’une page non collée.')).requirements.at(-1)).toMatchObject({ page: 9, compared: false });
+  const read = await store([page(1, 'Le candidat doit fournir un plan.')], { bytes, analysisId: stored.id });
+  expect(read).toMatchObject({ status: 'pending', metrics: { nextBatch: 0 }, pages: [{ page: 1, method: 'text_layer' }] });
+  expect(read.requirements.map(item => item.review)).toEqual(['validated', 'validated']);
+  expect(await code(paste(1, 'x'))).toBe('read_automatically');
+});
+
+test('what the search left aside is counted, proposed word for word and added only by a person', async () => {
+  const stored = await store([page(1, 'Le candidat doit signer son offre. Garantie  de deux ans\nsur les pièces. Le bureau ouvre le lundi.'), page(2, 'Deux camions de dix tonnes.')]);
+  const ready = await analyseNextBatch(db, scope(stored.id), { useModel: false });
+  expect(ready.requirements).toHaveLength(1);
+  expect(ready.pages.map(item => item.remaining)).toEqual([2, 1]);
+  const open = () => withCompanyScope(db, own, tx => readPage(tx, own, stored.id, 1));
+  const [passage, other] = (await open()).remaining;
+  expect(passage).toEqual({ text: 'Garantie de deux ans sur les pièces.', title: 'Garantie de deux ans sur les pièces.', section: 'administrative', mandatory: 'unknown' });
+  const review = (revision: number, change: object) => withCompanyScope(db, own, tx => reviewRequirements(tx, { companyId: own, userId: 'alice', id: stored.id, revision, changes: [], ...change }));
+  const added = await review(ready.revision, { add: { title: passage.title, section: 'technical', mandatory: 'yes', page: 1, quote: passage.text } });
+  expect(added.requirements.at(-1)).toMatchObject({ page: 1, quote: passage.text, section: 'technical', origin: 'manual', compared: true });
+  expect(added.pages.map(item => item.remaining)).toEqual([1, 1]);
+  expect((await open()).remaining.map(item => item.text)).toEqual([other.text]);
+  // A rejected requirement has been read by a person; a partial quote leaves its passage to browse.
+  const rejected = await review(added.revision, { changes: [{ id: ready.requirements[0].id, review: 'rejected' }] });
+  expect(rejected.pages[0].remaining).toBe(1);
+  const partial = await review(rejected.revision, { add: { title: 'Camions', section: 'technical', mandatory: 'yes', page: 2, quote: 'Deux camions' } });
+  expect(partial.pages[1].remaining).toBe(1);
+});
+
 test('requirements are frozen with the bid they belong to', async () => {
-  const notice = await db.tenderObservationVersion.create({ data: { identity: 'i', fingerprint: 'f', sourceId: 's', externalReference: 'r', provenance: 'demo', payloadJson: '{}', fetchedAt: new Date() } });
-  const draft = await db.bidDraft.create({ data: { companyId: own, observationId: notice.id, title: 'Dossier', createdBy: 'alice' } });
+  const notice = await admin.tenderObservationVersion.create({ data: { identity: crypto.randomUUID(), fingerprint: 'f', sourceId: 's', externalReference: 'r', provenance: 'demo', payloadJson: '{}', fetchedAt: new Date() } });
+  const draft = await admin.bidDraft.create({ data: { companyId: own, observationId: notice.id, title: 'Dossier', createdBy: 'alice' } });
   const stored = await store([longPage(1), longPage(2)], { bidDraftId: draft.id });
   const ready = await analyseNextBatch(db, scope(stored.id), { useModel: false });
   const validate = () => withCompanyScope(db, own, tx => reviewRequirements(tx, { companyId: own, userId: 'bob', id: stored.id, revision: ready.revision, changes: [{ id: ready.requirements[0].id, review: 'validated' }] }));
   for (const stage of ['in_review', 'approved']) {
-    await db.bidDraft.update({ where: { id: draft.id }, data: { stage } });
+    await admin.bidDraft.update({ where: { id: draft.id }, data: { stage } });
     expect(await code(validate())).toBe('draft_locked');
     expect(await code(analyseNextBatch(db, scope(stored.id), { useModel: false }))).toBe('draft_locked');
     expect(await code(store([page(1, 'x')], { analysisId: stored.id }))).toBe('draft_locked');
     expect(await code(withCompanyScope(db, own, tx => deleteAnalysis(tx, { companyId: own, userId: 'alice', id: stored.id })))).toBe('draft_locked');
   }
-  const before = await db.bidDraft.update({ where: { id: draft.id }, data: { stage: 'drafting' } });
+  const before = await admin.bidDraft.update({ where: { id: draft.id }, data: { stage: 'drafting' } });
   expect(await code(validate())).toBe('accepted');
-  expect((await db.bidDraft.findUniqueOrThrow({ where: { id: draft.id } })).version).toBe(before.version + 1);
+  expect((await admin.bidDraft.findUniqueOrThrow({ where: { id: draft.id } })).version).toBe(before.version + 1);
 });
 
 test('another company sees, analyses and deletes nothing', async () => {
