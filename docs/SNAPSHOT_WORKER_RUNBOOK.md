@@ -1,2 +1,0 @@
-# Snapshot worker
-The existing collector supports ENABLE_PUBLISHER_SNAPSHOT_STORAGE=true only after the operator has confirmed source access and retention permissions. With the flag unset the existing metadata-only collection path is preserved. The collector itself still requires ENABLE_PUBLISHER_COLLECTION=true and APPROVED_PUBLISHER_SOURCES. Run only on an isolated migrated database. No source-specific normalization or automatic publication is enabled. Set a retention policy and storage budget before enabling unattended execution.

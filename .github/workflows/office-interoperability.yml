@@ -1,8 +1,13 @@
 name: Office interoperability
 on:
   pull_request:
+    paths: ['scripts/**', 'src/lib/**', 'package.json', 'bun.lock', '.github/actions/**', '.github/workflows/office-interoperability.yml']
   push:
     branches: [main]
+# A newer push replaces the run of a pull request. Runs on main are never cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
