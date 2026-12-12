@@ -2,6 +2,10 @@ name: Demonstration deployment
 on:
   pull_request:
     paths: ['deploy/**', 'scripts/**', 'src/**', 'prisma/**', 'package.json', 'bun.lock', '.dockerignore', '.github/workflows/demo.yml']
+# A newer push replaces the run of a pull request.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -32,6 +36,12 @@ jobs:
             test "$(docker inspect "$name" --format '{{.HostConfig.CapDrop}}')" = '[ALL]'
           done
           if docker exec tender360-demo-tender360-demo-worker-1 bun -e "await fetch('https://example.com', { signal: AbortSignal.timeout(5000) })" 2>/dev/null; then echo 'the worker reaches the internet'; exit 1; fi
+      # Depends on the public service of the World Bank: reported, but not blocking.
+      - name: Collect real notices
+        continue-on-error: true
+        run: |
+          deploy/demo/demo.sh collect
+          docker exec tender360-demo-tender360-demo-db-1 psql -qAt -U tender360_owner -d tender360 -c 'SELECT count(*) || '"' notices, last seen '"' || max("fetchedAt") FROM "TenderObservationVersion"'
       - name: Put a reverse proxy in front
         run: |
           printf '%s\n' "$ORIGIN {" '  tls internal' '  reverse_proxy tender360-web:3000' '}' > "$RUNNER_TEMP/Caddyfile"
