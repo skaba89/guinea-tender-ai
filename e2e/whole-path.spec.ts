@@ -113,9 +113,16 @@ test('from a notice to the approved dossier, with a second person', async ({ bro
   const file = await downloading, folder = mkdtempSync(join(tmpdir(), 't360-dossier-'));
   expect(file.suggestedFilename()).toMatch(/^Dossier complet - .*\.zip$/);
   execFileSync('unzip', ['-q', await file.path(), '-d', folder]);
-  execFileSync('sha256sum', ['-c', '--quiet', 'SHA256SUMS'], { cwd: folder });
+  const internal = '99_Interne_a_retirer', verify = (cwd: string) => execFileSync('sha256sum', ['-c', '--quiet', 'SHA256SUMS'], { cwd });
+  verify(folder); verify(join(folder, internal));
+  // What is given to the buyer: the same file without the internal folder. Its list still holds and does not name it.
+  const given = mkdtempSync(join(tmpdir(), 't360-remise-'));
+  execFileSync('unzip', ['-q', await file.path(), '-x', `${internal}/*`, '-d', given]);
+  expect(readdirSync(given)).not.toContain(internal);
+  verify(given);
+  expect(readFileSync(join(given, 'SHA256SUMS'), 'utf8')).not.toContain(internal);
 
-  const manifest = JSON.parse(readFileSync(join(folder, 'manifest.json'), 'utf8'));
+  const manifest = JSON.parse(readFileSync(join(folder, internal, 'manifest.json'), 'utf8'));
   expect(manifest.status).toBe('approuvé');
   expect(manifest.bid.approvedVersion).toBe(manifest.bid.version);
   expect(manifest.memoir).toMatchObject({ unvalidatedSections: [], unsourcedClaims: [] });
