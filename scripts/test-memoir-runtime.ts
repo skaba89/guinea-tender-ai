@@ -1,0 +1,37 @@
+// Memoir sections under PostgreSQL with the restricted web role. Needs a DISPOSABLE
+// migrated database: ADMIN_DATABASE_URL (owner) and DATABASE_URL (tender360_app login).
+import { PrismaClient } from '@prisma/client';
+import { createCompanyForUser } from '../src/lib/company-repository';
+import { BidSectionError, listSectionVersions, saveBidSection } from '../src/lib/bid-sections';
+import { withCompanyScope, withTenant } from '../src/lib/tenant-scope';
+
+if (process.env.RLS_TEST_DISPOSABLE_DATABASE !== 'true') throw Error('Refusing to run: set RLS_TEST_DISPOSABLE_DATABASE=true on a throwaway database');
+const admin = new PrismaClient({ datasourceUrl: process.env.ADMIN_DATABASE_URL });
+const app = new PrismaClient();
+function check(label: string, ok: boolean) { if (!ok) throw Error(`FAILED: ${label}`); console.log(`ok   ${label}`); }
+
+try {
+  const stamp = Date.now();
+  const alice = await app.user.create({ data: { email: `alice-${stamp}@example.invalid` } });
+  const bob = await app.user.create({ data: { email: `bob-${stamp}@example.invalid` } });
+  const profile = { country: 'GN', sectors: ['IT'], skills: [], operatingCountries: ['GN'], references: [] };
+  const a = await createCompanyForUser(app, alice.id, { ...profile, legalName: 'A' });
+  const b = await createCompanyForUser(app, bob.id, { ...profile, legalName: 'B' });
+  const notice = await admin.tenderObservationVersion.create({ data: { identity: `memoir-${stamp}`, fingerprint: 'f', sourceId: 's', externalReference: 'r', provenance: 'demo', payloadJson: '{}', fetchedAt: new Date() } });
+  const draft = await withTenant(app, alice.id, a.id, 'bid:write', tx => tx.bidDraft.create({ data: { companyId: a.id, observationId: notice.id, title: 'Dossier', createdBy: alice.id } }));
+  const save = (body: string, expectedVersion: number) => withTenant(app, alice.id, a.id, 'bid:write', tx => saveBidSection(tx, { companyId: a.id, bidDraftId: draft.id, sectionKey: 'methodology', body, expectedVersion, authorId: alice.id, origin: 'manual' }));
+
+  const firsts = await Promise.all(Array.from({ length: 8 }, (_, index) => save(`Création ${index}.`, 0)));
+  check('8 parallel creations: one wins, seven conflicts', firsts.filter(result => !result.conflict).length === 1);
+  const seconds = await Promise.all(Array.from({ length: 8 }, (_, index) => save(`Édition ${index}.`, 1)));
+  check('8 parallel edits of version 1: one wins, seven conflicts', seconds.filter(result => !result.conflict).length === 1);
+  check('the history holds exactly two versions', (await withCompanyScope(app, a.id, tx => listSectionVersions(tx, a.id, draft.id, 'methodology'))).length === 2);
+
+  let refusal = '';
+  try { await withTenant(app, bob.id, b.id, 'bid:write', tx => saveBidSection(tx, { companyId: b.id, bidDraftId: draft.id, sectionKey: 'methodology', body: 'Vol.', expectedVersion: 0, authorId: bob.id, origin: 'manual' })); }
+  catch (error) { refusal = error instanceof BidSectionError ? error.code : String(error); }
+  check('another company cannot write into this draft', refusal === 'draft_not_found');
+  let rewritten = true;
+  try { await withCompanyScope(app, a.id, tx => tx.bidSectionVersion.updateMany({ data: { body: 'x' } })); } catch { rewritten = false; }
+  check('the section history cannot be rewritten', !rewritten);
+} finally { await Promise.all([admin.$disconnect(), app.$disconnect()]); }
