@@ -33,7 +33,15 @@ test('notice, bid, responsible, tasks, review by a second person', async ({ brow
   const status = member.getByLabel('État de la tâche [Fictif] Chiffrer les ordinateurs');
   await expect(status).toHaveValue('todo');
 
+  // Nothing is written yet: the page says so, and asks before going on.
   await member.getByRole('button', { name: 'Demander la revue' }).click();
+  const warning = member.getByRole('alertdialog');
+  await expect(warning).toContainText('Sections vides (8) : Compréhension du besoin');
+  await expect(warning).toContainText('rouvrir la candidature, puis de la faire approuver à nouveau');
+  await warning.getByRole('button', { name: 'Revenir au dossier' }).click();
+  await expect(member.getByText('En rédaction', { exact: true })).toBeVisible();
+  await member.getByRole('button', { name: 'Demander la revue' }).click();
+  await warning.getByRole('button', { name: 'Demander quand même' }).click();
   await expect(member.getByText('En revue', { exact: true })).toBeVisible();
   await expect(member.getByRole('button', { name: 'Approuver' })).toHaveCount(0);
   // The button is only a convenience: the server refuses too.
@@ -52,8 +60,10 @@ test('notice, bid, responsible, tasks, review by a second person', async ({ brow
   await expect(status).toHaveValue('done');
   await approver.reload();
   await approver.getByRole('button', { name: 'Approuver' }).click();
+  await expect(approver.getByRole('alertdialog')).toContainText('Sections vides (8)');
+  await approver.getByRole('button', { name: 'Approuver quand même' }).click();
   await expect(approver.getByText('Approuvée en interne', { exact: true })).toBeVisible();
-  await expect(approver.getByLabel('Historique de la candidature').getByText(/a approuvé la candidature/)).toBeVisible();
+  await expect(approver.getByLabel('Historique de la candidature').getByText(/a approuvé la candidature \(version \d+ ; sections vides : 8\)/)).toBeVisible();
 
   await member.reload();
   await expect(member.getByText('Approuvée en interne', { exact: true })).toBeVisible();

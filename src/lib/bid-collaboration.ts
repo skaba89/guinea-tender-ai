@@ -1,7 +1,7 @@
 import { Prisma, type PrismaClient } from '@prisma/client';
 import { recordAudit } from './audit-log';
 import { readNotice } from './bid-repository';
-import { contentRevision, lastReviewRequester, openTaskStatuses } from './bid-review';
+import { lastReviewRequester, openTaskStatuses, readReviewState } from './bid-review';
 import { canAccessCompany } from './company-permissions';
 import { HttpError } from './tenant-route';
 import { withTenant, type TenantTx } from './tenant-scope';
@@ -57,10 +57,13 @@ export function getBidDetail(db: PrismaClient, userId: string, companyId: string
     });
     const notice = readNotice((latest ?? draft.observation).payloadJson);
     const { observation, tasks, comments, ...fields } = draft;
+    const { revision, points } = await readReviewState(tx, companyId, draft);
 
     return {
       draft: fields,
-      revision: await contentRevision(tx, companyId, draft),
+      revision,
+      // Without finance:read, only the fact that an offer is unfinished: a title may hold an amount.
+      points: { ...points, draftOffers: may('finance:read') ? points.draftOffers : null, hasDraftOffer: points.draftOffers.length > 0 },
       notice: notice && {
         title: notice.title, issuer: notice.issuer, sourceUrl: notice.sourceUrl, status: notice.status, deadlineAt: notice.deadlineAt,
         changedSinceCreation: latest !== null && latest.id !== observation.id,

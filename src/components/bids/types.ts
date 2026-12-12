@@ -8,6 +8,8 @@ export type AuditEvent = { id: string; actorId: string; action: string; detailsJ
 export type BidDetail = {
   draft: Draft;
   revision: string;
+  /** Left open at this revision. draftOffers is null for someone who may not read the offers. */
+  points: { unvalidatedSections: string[]; emptySections: string[]; draftOffers: string[] | null; hasDraftOffer: boolean };
   notice: { title: string; issuer: string; sourceUrl: string; status: string; deadlineAt: string | null; changedSinceCreation: boolean } | null;
   people: Person[];
   workers: string[];

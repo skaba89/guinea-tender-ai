@@ -66,6 +66,8 @@ test('a price schedule with a validated tax, its Excel export, and the freeze du
   // Once the bid is under review, the offer it contains no longer changes.
   await member.goto(`/workspace/bids/${bid.body.id}`);
   await member.getByRole('button', { name: 'Demander la revue' }).click();
+  await expect(member.getByRole('alertdialog')).not.toContainText('Offres financières en brouillon');
+  await member.getByRole('button', { name: 'Demander quand même' }).click();
   await expect(member.getByText('En revue', { exact: true })).toBeVisible();
   expect((await api(approver, 'PATCH', '/api/finance/offers', { companyId, offerId, expectedVersion: 1, action: 'reopen' })).status).toBe(409);
   await member.goto('/workspace/financial');
