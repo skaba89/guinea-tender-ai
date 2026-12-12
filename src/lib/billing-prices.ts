@@ -4,7 +4,7 @@ import { planPolicy } from './plan-entitlements';
 export type PlanName = keyof typeof planPolicy;
 export const planNames = Object.keys(planPolicy) as PlanName[];
 
-const amount = z.string().regex(/^[1-9]\d{0,14}$/);
+const amount = z.string().regex(/^[1-9]\d{0,17}$/);
 const schema = z.object({
   currency: z.literal('GNF'),
   paymentDays: z.number().int().min(1).max(90),
