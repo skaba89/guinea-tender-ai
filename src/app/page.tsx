@@ -21,7 +21,7 @@ export default function Home() {
       <header className="bg-dsig-night text-white">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-4 py-4 sm:px-8">
           <Brand />
-          <Button asChild variant="outline" className="border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white focus-visible:ring-sidebar-ring"><Link href="/login">Se connecter</Link></Button>
+          <Button asChild variant="outline" className="hidden border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white focus-visible:ring-sidebar-ring sm:inline-flex"><Link href="/login">Se connecter</Link></Button>
         </div>
       </header>
       <main>
@@ -31,8 +31,8 @@ export default function Home() {
             <p className="mt-5 max-w-2xl text-lg text-sidebar-foreground">Tender360 Africa aide les entreprises en Guinée à repérer les avis qui les concernent, à vérifier les exigences et à constituer leur dossier.</p>
             <Button asChild size="lg" className="mt-8 bg-white text-dsig-night hover:bg-white/90 focus-visible:ring-sidebar-ring"><Link href="/login">Accéder à mon espace</Link></Button>
             <figure className="mt-12">
-              <img src="/workspace-preview.webp" width={1440} height={760} alt="Espace entreprise : chiffres clés, liste des actions à traiter et avis classés par priorité." className="w-full rounded-t-lg border border-b-0 border-white/20" />
-              <figcaption className="-mx-4 border-b bg-muted px-4 py-2 text-center text-sm text-muted-foreground sm:-mx-8">Capture de l’application avec des données fictives.</figcaption>
+              <img src="/workspace-preview.webp" width={1440} height={760} alt="Espace entreprise : chiffres clés, liste des actions à traiter et avis classés par priorité." className="w-full rounded-lg border border-white/20" />
+              <figcaption className="py-4 text-center text-sm text-sidebar-foreground">Capture de l’application avec des données fictives.</figcaption>
             </figure>
           </div>
         </section>
@@ -60,8 +60,8 @@ export default function Home() {
           <p className="mt-4 max-w-3xl text-muted-foreground">Tender360 Africa ne dépose pas d’offre à votre place et ne garantit ni votre éligibilité ni l’attribution d’un marché. Vérifiez toujours l’avis officiel avant de répondre.</p>
         </section>
       </main>
-      <footer className="bg-dsig-night px-4 py-8 text-sm text-sidebar-foreground sm:px-8">
-        <p className="mx-auto max-w-6xl">Tender360 Africa, un produit de DSIG Consulting. Les comptes sont ouverts par DSIG Consulting.</p>
+      <footer className="bg-dsig-night text-sm text-sidebar-foreground">
+        <p className="mx-auto max-w-6xl px-4 py-8 sm:px-8">Tender360 Africa, un produit de DSIG Consulting. Les comptes sont ouverts par DSIG Consulting.</p>
       </footer>
     </div>
   );

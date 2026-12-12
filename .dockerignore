@@ -4,7 +4,6 @@
 !next.config.ts
 !tsconfig.json
 !postcss.config.mjs
-!postcss.config.js
 !eslint.config.mjs
 !components.json
 !src/
@@ -13,3 +12,9 @@
 !public/**
 !prisma/
 !prisma/schema.prisma
+!prisma/postgres/
+!prisma/postgres/migrations/
+!prisma/postgres/migrations/**
+!scripts/
+!scripts/*.ts
+!scripts/*.sh
