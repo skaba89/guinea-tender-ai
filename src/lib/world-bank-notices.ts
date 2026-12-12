@@ -15,6 +15,7 @@ const MAX_PAGES = 5;
 // Code and exact name, both checked on every row: Guinea, Guinea-Bissau and Papua New Guinea must not be mixed.
 export const collectedCountries: Record<string, string> = {
   GN: 'Guinea', GW: 'Guinea-Bissau', SN: 'Senegal', ML: 'Mali', SL: 'Sierra Leone', LR: 'Liberia', CI: "Cote d'Ivoire",
+  GM: 'Gambia, The', BF: 'Burkina Faso', BJ: 'Benin', TG: 'Togo', NE: 'Niger', MR: 'Mauritania', GH: 'Ghana',
 };
 
 const rowSchema = z.object({

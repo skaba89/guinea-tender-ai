@@ -50,6 +50,24 @@ test('filters use the current version and the current time, and demo data stays 
   expect(await search({ noticeType: 'Contract Award', status: 'all' })).toEqual([]);
 });
 
+test('the home country comes first by default, and the copy in memory follows a new collection', async () => {
+  await storeTenderObservation(db, notice('S', { country: 'SN', deadlineAt: '2026-12-13T23:59:59Z' }));
+  expect(await search({})).toEqual(['E', 'A', 'S']);
+  expect(await search({ sort: 'deadline' })).toEqual(['S', 'E', 'A']);
+  const before = await latestNotices(db);
+  expect(await latestNotices(db)).toBe(before);
+  await storeTenderObservation(db, notice('S', { country: 'SN', status: 'cancelled', fetchedAt: '2026-12-12T09:00:00Z' }));
+  expect(await search({ country: 'SN', status: 'all' })).toEqual(['S']);
+  expect(await search({ country: 'SN' })).toEqual([]);
+});
+
+test('a catalogue over its limit is shortened and says so instead of failing', async () => {
+  const small = await latestNotices(db, 2);
+  expect(small.truncated).toBe(true);
+  expect(small.notices.map(item => item.observation.externalReference)).toEqual(['S', 'A']);
+  expect((await latestNotices(db)).truncated).toBe(false);
+});
+
 test('marks belong to one user', async () => {
   const identity = JSON.stringify(['world-bank', 'A']);
   await db.opportunityMark.create({ data: { companyId, userId: 'alice', identity, favorite: true, readAt: now } });
@@ -77,12 +95,4 @@ test('routes refuse a missing session and a foreign origin before any read', asy
     expect((await post('https://other.invalid')).status).toBe(403);
     expect((await post('https://app.invalid')).status).toBe(401);
   } finally { if (previous === undefined) delete process.env.APP_ORIGIN; else process.env.APP_ORIGIN = previous; }
-});
-
-test('an unchanged catalogue is read once, and a new version is visible at once', async () => {
-  const first = await latestNotices(db);
-  expect(await latestNotices(db)).toBe(first);
-  await storeTenderObservation(db, notice('C', { title: 'Titre corrigé', fetchedAt: '2026-12-12T09:00:00Z' }));
-  const second = await latestNotices(db);
-  expect(second.find(item => item.observation.externalReference === 'C')?.observation.title).toBe('Titre corrigé');
 });
