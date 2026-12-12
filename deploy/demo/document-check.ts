@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { chromium } from '@playwright/test';
 import { readAccount } from './account';
 
 const [origin, accountFile, output] = process.argv.slice(2);
@@ -72,8 +73,20 @@ const stopped = await request();
 await waitFor(stopped.id, ['running'], 60);
 docker('stop', worker);
 check('a worker stopped during a production gives its job back', (await waitFor(stopped.id, ['queued', 'ready'], 5)).job.status === 'queued');
+// The person who waits is told that the service does not answer, and that the request is kept.
+const browser = await chromium.launch(), context = await browser.newContext({ ignoreHTTPSErrors: true, locale: 'fr-FR' });
+const [cookieName, ...cookieValue] = cookie.split('=');
+await context.addCookies([{ name: cookieName, value: cookieValue.join('='), url: origin }]);
+const page = await context.newPage(), warning = page.getByText('Le service de production ne répond pas. Votre demande est conservée');
+await page.goto(`${origin}/workspace/proposals`);
+await warning.waitFor({ timeout: 100_000 });
+check('the page says that the production service does not answer', true);
+await page.screenshot({ path: join(output, 'service-arrete.png'), fullPage: true });
 docker('start', worker);
 await download(stopped.id, 'after-stop', 120);
+await warning.waitFor({ state: 'detached', timeout: 30_000 });
+check('the warning goes away once the worker is back', true);
+await browser.close();
 
 const killed = await request();
 await waitFor(killed.id, ['running'], 60);

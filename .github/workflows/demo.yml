@@ -83,11 +83,16 @@ jobs:
       - name: Complete dossiers are produced, also when the worker is stopped or killed
         env: { NODE_TLS_REJECT_UNAUTHORIZED: '0', DEMO_DISPOSABLE: 'true' }
         run: |
+          bunx playwright install --with-deps chromium
           bun deploy/demo/document-check.ts "$ORIGIN" "$DEMO_HOME/accounts/member.txt" "$RUNNER_TEMP/dossiers"
           for zip in "$RUNNER_TEMP"/dossiers/*.zip; do
             folder=${zip%.zip}; unzip -q "$zip" -d "$folder"
             echo "== $(basename "$zip")"; (cd "$folder" && sha256sum -c SHA256SUMS)
-            grep -F '"status": "brouillon"' "$folder/manifest.json" | head -1
+            (cd "$folder/99_Interne_a_retirer" && sha256sum -c SHA256SUMS)
+            grep -F '"status": "brouillon"' "$folder/99_Interne_a_retirer/manifest.json" | head -1
+            # What is given to the buyer, without the internal folder, can still be checked.
+            unzip -q "$zip" -x '99_Interne_a_retirer/*' -d "$folder-remise"
+            (cd "$folder-remise" && test ! -e 99_Interne_a_retirer && sha256sum -c --quiet SHA256SUMS)
             for pdf in "$folder"/*.pdf "$folder"/04_Offre_financiere/*.pdf; do head -c 5 "$pdf" | grep -q '%PDF-'; done
             test -f "$folder/05_Pieces_administratives/01_Fictif_RCCM.pdf"
             # The internal cost of the offer stays inside the company.
@@ -98,6 +103,9 @@ jobs:
           test -z "$(docker exec tender360-demo-tender360-web-1 sh -c 'find /data/documents -type f -exec head -c 2 {} \; | grep PK' || true)"
           docker logs tender360-demo-tender360-demo-render-1 | tail -20
           docker logs tender360-demo-tender360-demo-documents-1 | tail -20
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: demo-service-stopped, path: '${{ runner.temp }}/dossiers/*.png', retention-days: 7, if-no-files-found: ignore }
       - name: Memory, disk and backup time
         run: |
           for service in tender360-web tender360-demo-worker tender360-demo-db tender360-demo-render tender360-demo-documents; do
@@ -134,7 +142,7 @@ jobs:
           test "$(db 'SELECT md5(string_agg("encryptedSecret", chr(10) ORDER BY "userId")) FROM "MfaFactor"')" = "$secret"
           test "$(db "SELECT count(*) FROM \"LoginAttempt\"")" = 0
           if docker exec tender360-demo-tender360-web-1 test -e /data/vault/marker; then exit 1; fi
-          test -z "$(docker exec tender360-demo-tender360-web-1 find /data/documents -type f)"
+          test -z "$(docker exec tender360-demo-tender360-web-1 find /data/documents -type f ! -name .worker-alive)"
           $demo restore "$(ls -d "$DEMO_HOME"/backups/* | tail -1)"
           test "$(db 'SELECT id FROM "Company"')" = "$company"
           test "$(db "SELECT count(*) FROM \"LoginAttempt\" WHERE id = 'marker'")" = 1

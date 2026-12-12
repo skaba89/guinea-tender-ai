@@ -1,5 +1,6 @@
 """Offline pilot renderer for trusted, server-generated proposal HTML only."""
 import argparse
+import os
 import sys
 from pathlib import Path
 from weasyprint import HTML
@@ -37,6 +38,10 @@ if __name__ == "__main__":
     args = p.parse_args()
     try:
         render(args.source, args.target)
-    except (DocumentTooLarge, MemoryError) as error:
+    except MemoryError:
+        # The memory is still held here: a message, or a normal exit, could fail the same way
+        # and end with the code of an ordinary error.
+        os._exit(TOO_LARGE)
+    except DocumentTooLarge as error:
         print(f"Document too large: {error}", file=sys.stderr)
         sys.exit(TOO_LARGE)

@@ -140,6 +140,12 @@ services:
     networks: [data]
     mem_limit: 384m
     memswap_limit: 384m
+    healthcheck:
+      # Dated every 15 seconds while the worker can read the queue.
+      test: ["CMD-SHELL", "find /data/documents/.worker-alive -newermt '-60 seconds' | grep -q ."]
+      interval: 15s
+      timeout: 5s
+      retries: 4
     depends_on:
       # The web image gives the empty "documents" volume its owner.
       tender360-web: { condition: service_healthy }
