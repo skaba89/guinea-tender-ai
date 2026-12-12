@@ -1,5 +1,5 @@
 import {
-  Archive, Bell, BookOpen, Building2, Calculator, CalendarCheck2, CreditCard, FileText, FolderKanban, LayoutDashboard,
+  Archive, Bell, BookOpen, Building2, Calculator, CreditCard, FileText, FolderKanban, LayoutDashboard,
   ListChecks, PenLine, Radar, Users, type LucideIcon,
 } from 'lucide-react';
 import type { CompanyPermission } from './company-permissions';
@@ -24,7 +24,6 @@ const sections: { title: string; links: WorkspaceLink[] }[] = [
   ] },
   { title: 'Entreprise', links: [
     { page: 'vault', label: 'Coffre administratif', icon: Archive, permission: 'vault:read' },
-    { page: 'administration', label: 'Contrôle des pièces', icon: CalendarCheck2 },
     { page: 'team', label: 'Équipe', icon: Users },
     { page: 'billing', label: 'Abonnement', icon: CreditCard },
     { page: 'settings', label: 'Profil d’entreprise', icon: Building2 },
