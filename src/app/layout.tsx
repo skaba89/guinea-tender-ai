@@ -1,38 +1,22 @@
-import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
-import "./globals.css";
-import { QueryProvider } from "@/components/providers";
+import type { Metadata } from 'next';
+import localFont from 'next/font/local';
+import './globals.css';
+import { QueryProvider } from '@/components/providers';
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+// Geist, Latin subset (SIL OFL 1.1, see fonts/OFL.txt). Served by the application itself.
+const geist = localFont({ src: './fonts/geist-latin.woff2', variable: '--font-geist', weight: '100 900', display: 'swap' });
 
 export const metadata: Metadata = {
-  title: "Tender360 Africa — Intelligence des marchés publics",
-  description: "Plateforme intelligente de veille, d’analyse et de préparation des appels d’offres en Afrique.",
-  keywords: ["Guinée", "appels d'offres", "marchés publics", "IA", "veille", "tenders", "Tender360 Africa"],
-  authors: [{ name: "DSIG Consulting" }],
+  title: { default: 'Tender360 Africa', template: '%s · Tender360 Africa' },
+  description: 'Suivi des avis d’appels d’offres et préparation des candidatures pour les entreprises en Guinée.',
+  authors: [{ name: 'DSIG Consulting' }],
 };
 
-export default function RootLayout({
-  children,
-}: Readonly<{
-  children: React.ReactNode;
-}>) {
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="fr" suppressHydrationWarning>
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased bg-background text-foreground`}
-      >
-        <QueryProvider>
-          {children}
-        </QueryProvider>
+    <html lang="fr" className={geist.variable}>
+      <body className="bg-background text-foreground antialiased">
+        <QueryProvider>{children}</QueryProvider>
       </body>
     </html>
   );

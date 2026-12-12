@@ -1,8 +1,34 @@
 'use client';
-import {useEffect,useState} from 'react';
-type Usage={month:string;active:boolean;plan:string|null;status:string;validUntil:string|null;features:{feature:string;used:number;limit:number;remaining:number}[]};
-export function CompanyUsagePanel({companyId}:{companyId:string}){
- const [usage,setUsage]=useState<Usage|null>(null),[error,setError]=useState(false);
- useEffect(()=>{const abort=new AbortController();fetch('/api/companies/usage?companyId='+encodeURIComponent(companyId),{cache:'no-store',signal:abort.signal}).then(async r=>{if(!r.ok)throw Error();const data:Usage=await r.json();if(!abort.signal.aborted)setUsage(data)}).catch(()=>{if(!abort.signal.aborted)setError(true)});return()=>abort.abort()},[companyId]);
- return <section className="rounded-xl border p-5 space-y-3" aria-label="Abonnement et consommation"><h2 className="font-semibold text-lg">Abonnement et consommation</h2>{error?<p role="alert">Consommation indisponible.</p>:!usage?<p role="status">Chargement…</p>:<><p>{usage.plan||'Aucun abonnement'} · {usage.active?'Actif':'Inactif'} · {usage.month} UTC</p>{usage.validUntil&&<p className="text-sm">Expiration : {new Date(usage.validUntil).toLocaleDateString('fr-FR',{timeZone:'UTC'})}</p>}<div className="grid gap-3 sm:grid-cols-2">{usage.features.map(f=><div key={f.feature} className="rounded-lg border p-3"><p>{f.feature==='monthlyAiRuns'?'Analyses IA':'Exports documentaires'}</p><strong>{f.used} / {f.limit}</strong><progress className="w-full" aria-label="Quota consommé" max={Math.max(1,f.limit)} value={Math.min(f.used,Math.max(1,f.limit))}/><p className="text-sm">{f.remaining} restant(s)</p></div>)}</div></>}</section>
+import { useQuery } from '@tanstack/react-query';
+import { useCompany } from '@/components/company-context';
+import { ErrorState, LoadingState, Panel } from '@/components/workspace-ui';
+import { fetchJson } from '@/lib/fetch-json';
+
+type Usage = { month: string; active: boolean; plan: string | null; status: string; validUntil: string | null; features: { feature: string; used: number; limit: number; remaining: number }[] };
+const planLabels: Record<string, string> = { starter: 'Starter', business: 'Business', enterprise: 'Enterprise' };
+const featureLabels: Record<string, string> = { monthlyAiRuns: 'Analyses par IA', monthlyExports: 'Exports de documents' };
+
+export function CompanyUsagePanel() {
+  const { companyId } = useCompany();
+  const { data: usage, isPending, isError, refetch } = useQuery({
+    queryKey: ['usage', companyId], enabled: !!companyId,
+    queryFn: () => fetchJson<Usage>(`/api/companies/usage?companyId=${encodeURIComponent(companyId)}`),
+  });
+  return (
+    <Panel title="Abonnement">
+      {isPending ? <LoadingState /> : isError ? <ErrorState message="L’abonnement n’a pas pu être chargé." onRetry={() => void refetch()} /> : !usage.plan ? (
+        <p className="text-sm text-muted-foreground">Aucun abonnement actif. Les analyses par IA et les exports ne sont pas disponibles.</p>
+      ) : (
+        <div className="space-y-4 text-sm">
+          <p><span className="font-medium">{planLabels[usage.plan] ?? usage.plan}</span> · {usage.active ? 'actif' : 'inactif'}{usage.validUntil && ` jusqu’au ${new Date(usage.validUntil).toLocaleDateString('fr-FR', { timeZone: 'UTC' })}`}</p>
+          {usage.features.map(feature => (
+            <div key={feature.feature} className="space-y-1">
+              <div className="flex justify-between gap-3"><span>{featureLabels[feature.feature] ?? feature.feature}</span><span className="tabular-nums">{feature.used} / {feature.limit}</span></div>
+              <progress className="block h-2 w-full appearance-none overflow-hidden rounded-full bg-secondary [&::-moz-progress-bar]:bg-primary [&::-webkit-progress-bar]:bg-secondary [&::-webkit-progress-value]:bg-primary" aria-label={`${featureLabels[feature.feature] ?? feature.feature} utilisés ce mois-ci`} max={Math.max(1, feature.limit)} value={Math.min(feature.used, Math.max(1, feature.limit))} />
+            </div>
+          ))}
+        </div>
+      )}
+    </Panel>
+  );
 }
