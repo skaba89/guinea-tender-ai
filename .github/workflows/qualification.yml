@@ -1,0 +1,36 @@
+name: Load test and image scan
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['.github/workflows/qualification.yml', 'e2e/load.ts', 'deploy/app/Dockerfile']
+permissions:
+  contents: read
+jobs:
+  load:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      E2E_DISPOSABLE_DATABASE: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/install
+      - run: deploy/rec/up.sh
+      - name: Seed 2000 fictitious notices, then 50 users for 60 seconds
+        run: |
+          . deploy/rec/env.sh
+          scripts/pg-schema.sh
+          bunx prisma generate --schema prisma/postgres/schema.prisma
+          export E2E_ACCOUNTS_FILE="$RUNNER_TEMP/accounts.json"
+          bun e2e/seed.ts --notices 2000
+          bun e2e/load.ts --users 5 --seconds 10 > /dev/null
+          bun e2e/load.ts --users 50 --seconds 60 --out load.json
+      - if: always()
+        run: docker stats --no-stream; docker compose --env-file deploy/rec/.env -f deploy/rec/compose.yml logs --no-color --tail 60 app
+      - name: Known vulnerabilities of the web image
+        if: always()
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD:/out" aquasec/trivy:0.67.2 image --scanners vuln --severity HIGH,CRITICAL --format json -o /out/trivy.json tender360-app:rec
+          jq -r '.Results[]? | .Target as $t | .Vulnerabilities[]? | [.Severity, .PkgName, .InstalledVersion, (.FixedVersion // "no fix"), .VulnerabilityID, $t] | @tsv' trivy.json | sort | uniq
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: qualification, path: "load.json\ntrivy.json", retention-days: 14, if-no-files-found: ignore }
