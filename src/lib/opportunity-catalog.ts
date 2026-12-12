@@ -10,24 +10,8 @@ export const noticePageSize = 20;
 
 export type CatalogNotice = { observationId: string; identity: string; observation: TenderObservation };
 
-// Reading and validating thousands of notices takes most of the time of a request, and
-// they only change during a collection. The last list is kept while the table has the
-// same number of versions and the same last collection date, and never more than a minute.
-const CACHE_MS = 60_000;
-const cache = new WeakMap<PrismaClient, { stamp: string; readAt: number; notices: Promise<readonly CatalogNotice[]> }>();
-
 /** Current version of every verified notice. Demonstration data never appears here. */
-export async function latestNotices(db: PrismaClient): Promise<readonly CatalogNotice[]> {
-  const { _count, _max } = await db.tenderObservationVersion.aggregate({ _count: { _all: true }, _max: { fetchedAt: true } });
-  const stamp = `${_count._all}:${_max.fetchedAt?.getTime()}`, known = cache.get(db);
-  if (known?.stamp === stamp && Date.now() - known.readAt < CACHE_MS) return known.notices;
-  const entry = { stamp, readAt: Date.now(), notices: readLatestNotices(db) };
-  cache.set(db, entry);
-  entry.notices.catch(() => { if (cache.get(db) === entry) cache.delete(db); });
-  return entry.notices;
-}
-
-async function readLatestNotices(db: PrismaClient): Promise<CatalogNotice[]> {
+export async function latestNotices(db: PrismaClient): Promise<CatalogNotice[]> {
   const rows = await db.$queryRaw<{ id: string; identity: string; payloadJson: string }[]>(Prisma.sql`
     SELECT t."id", t."identity", t."payloadJson" FROM "TenderObservationVersion" t
     WHERE t."provenance" = 'verified_source' AND NOT EXISTS (
