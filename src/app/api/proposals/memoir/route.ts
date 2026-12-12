@@ -1,6 +1,7 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {z} from 'zod';
 import {db} from '@/lib/db';
+import {withCompanyScope} from '@/lib/tenant-scope';
 import {resolveRequestSession} from '@/lib/session-http';
 import {authorizeCompany} from '@/lib/company-authorization';
 import {readBoundedJson,RequestBodyError} from '@/lib/bounded-json';
@@ -44,7 +45,7 @@ export async function POST(request:NextRequest){
    if(reviewerId!==session.userId)return reply({error:'Forbidden'},403);
   }
   const contentIds=[...new Set(value.requirements.flatMap(requirement=>requirement.contentIds))];
-  const library=contentIds.length===0?[]:await db.knowledgeContent.findMany({where:{companyId:value.companyId,id:{in:contentIds},approved:true},select:{id:true,text:true,approved:true}});
+  const library=contentIds.length===0?[]:await withCompanyScope(db,value.companyId,tx=>tx.knowledgeContent.findMany({where:{companyId:value.companyId,id:{in:contentIds},approved:true},select:{id:true,text:true,approved:true}}));
   let memoir=compileTechnicalMemoir(value.requirements,library);
   for(const edit of value.edits??[])memoir=reviseTechnicalMemoir(memoir,edit.sectionId,{version:edit.version,previousVersion:edit.previousVersion,editedBody:edit.editedBody,editorId:edit.editorId});
   if(value.validation)memoir=validateTechnicalMemoir(memoir,{reviewerId:value.validation.reviewerId,acceptUnverifiedSectionIds:value.validation.acceptUnverifiedSectionIds});

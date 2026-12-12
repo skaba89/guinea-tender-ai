@@ -1,5 +1,6 @@
 import {NextRequest,NextResponse} from 'next/server';
 import {db} from '@/lib/db';
+import {withCompanyScope} from '@/lib/tenant-scope';
 import {resolveRequestSession} from '@/lib/session-http';
 import {authorizeCompany} from '@/lib/company-authorization';
 import {planPolicy} from '@/lib/plan-entitlements';
@@ -11,7 +12,7 @@ export async function GET(request:NextRequest){
  const companyId=request.nextUrl.searchParams.get('companyId')?.trim();if(!companyId||companyId.length>200)return reply({error:'Invalid company'},400);
  if(!await authorizeCompany(db,session.userId,companyId,'company:read'))return reply({error:'Forbidden'},403);
  const now=new Date(),month=now.toISOString().slice(0,7);
- const [subscription,usage]=await db.$transaction([db.companySubscription.findUnique({where:{companyId}}),db.companyUsage.findMany({where:{companyId,month},select:{feature:true,count:true}})]);
+ const [subscription,usage]=await withCompanyScope(db,companyId,async tx=>[await tx.companySubscription.findUnique({where:{companyId}}),await tx.companyUsage.findMany({where:{companyId,month},select:{feature:true,count:true}})] as const);
  const plan=subscription&&Object.hasOwn(planPolicy,subscription.plan)?planPolicy[subscription.plan as keyof typeof planPolicy]:null;
  const active=!!(plan&&subscription&&['active','trial'].includes(subscription.status)&&subscription.validUntil>now);
  const features=(['monthlyAiRuns','monthlyExports'] as const).map(feature=>{const used=usage.find(x=>x.feature===feature)?.count??0;const limit=plan?.[feature]??0;return {feature,used,limit,remaining:active?Math.max(0,limit-used):0}});

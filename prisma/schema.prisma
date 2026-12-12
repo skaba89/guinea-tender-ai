@@ -8,235 +8,691 @@ datasource db {
 }
 
 model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  name      String?
-  role      String   @default("user")
-  avatar    String?
-  sessions AuthSession[]
-  mfaFactor MfaFactor?
+  id                 String              @id @default(cuid())
+  email              String              @unique
+  name               String?
+  role               String              @default("user")
+  avatar             String?
+  sessions           AuthSession[]
+  mfaFactor          MfaFactor?
   passwordCredential PasswordCredential?
-  memberships CompanyMembership[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  memberships        CompanyMembership[]
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 }
 
 model TenderCategory {
-  id          String  @id @default(cuid())
-  name        String  @unique
+  id          String   @id @default(cuid())
+  name        String   @unique
   description String?
   icon        String?
-  color       String  @default("#6B7280")
+  color       String   @default("#6B7280")
   tenders     Tender[]
 }
 
 model MonitoringSource {
-  id          String  @id @default(cuid())
-  name        String
-  url         String
-  type        String  @default("web")
-  isActive    Boolean @default(true)
-  lastSyncAt  DateTime?
-  tenders     Tender[]
+  id         String    @id @default(cuid())
+  name       String
+  url        String
+  type       String    @default("web")
+  isActive   Boolean   @default(true)
+  lastSyncAt DateTime?
+  tenders    Tender[]
 }
 
 model Tender {
-  id                String            @id @default(cuid())
-  reference         String            @unique
-  title             String
-  description       String?
-  organization      String?
-  category          TenderCategory?   @relation(fields: [categoryId], references: [id])
-  categoryId        String?
-  source            MonitoringSource? @relation(fields: [sourceId], references: [id])
-  sourceId          String?
-  status            String            @default("open")
-  region            String?
-  budget            String?
-  currency          String            @default("GNF")
-  publicationDate   DateTime?
-  deadlineDate      DateTime?
-  openingDate       DateTime?
-  requirements      String?
-  contactInfo       String?
-  documents         String?
-  isFavorite        Boolean           @default(false)
-  isRead            Boolean           @default(false)
-  aiScore           Float?
-  aiSummary         String?
-  aiRecommendation  String?
-  aiKeywords        String?
-  alerts            Alert[]
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
+  id               String            @id @default(cuid())
+  reference        String            @unique
+  title            String
+  description      String?
+  organization     String?
+  category         TenderCategory?   @relation(fields: [categoryId], references: [id])
+  categoryId       String?
+  source           MonitoringSource? @relation(fields: [sourceId], references: [id])
+  sourceId         String?
+  status           String            @default("open")
+  region           String?
+  budget           String?
+  currency         String            @default("GNF")
+  publicationDate  DateTime?
+  deadlineDate     DateTime?
+  openingDate      DateTime?
+  requirements     String?
+  contactInfo      String?
+  documents        String?
+  isFavorite       Boolean           @default(false)
+  isRead           Boolean           @default(false)
+  aiScore          Float?
+  aiSummary        String?
+  aiRecommendation String?
+  aiKeywords       String?
+  alerts           Alert[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
 }
 
 model Alert {
-  id          String   @id @default(cuid())
-  title       String
-  message     String
-  type        String   @default("info")
-  isRead      Boolean  @default(false)
-  tender      Tender?  @relation(fields: [tenderId], references: [id])
-  tenderId    String?
-  createdAt   DateTime @default(now())
+  id        String   @id @default(cuid())
+  title     String
+  message   String
+  type      String   @default("info")
+  isRead    Boolean  @default(false)
+  tender    Tender?  @relation(fields: [tenderId], references: [id])
+  tenderId  String?
+  createdAt DateTime @default(now())
 }
 
 model AIAnalysis {
-  id          String   @id @default(cuid())
-  type        String
-  input       String
-  output      String
-  model       String   @default("glm-4")
-  duration    Int?
-  createdAt   DateTime @default(now())
+  id        String   @id @default(cuid())
+  type      String
+  input     String
+  output    String
+  model     String   @default("glm-4")
+  duration  Int?
+  createdAt DateTime @default(now())
 }
 
 model Company {
-  id String @id @default(cuid())
-  legalName String
-  country String
-  profileJson String
-  knowledgeContent KnowledgeContent[]
-  bidDrafts BidDraft[]
-  subscription CompanySubscription?
-  usage CompanyUsage[]
-  memberships CompanyMembership[]
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                      String                   @id @default(cuid())
+  legalName               String
+  country                 String
+  profileJson             String
+  knowledgeContent        KnowledgeContent[]
+  bidDrafts               BidDraft[]
+  subscription            CompanySubscription?
+  usage                   CompanyUsage[]
+  memberships             CompanyMembership[]
+  invitations             CompanyInvitation[]
+  auditEvents             AuditEvent[]
+  opportunityMarks        OpportunityMark[]
+  daoAnalyses             DaoAnalysis[]
+  bidSections             BidSection[]
+  bidSectionVersions      BidSectionVersion[]
+  bidTasks                BidTask[]
+  bidComments             BidComment[]
+  vaultDocuments          VaultDocument[]
+  vaultDocumentVersions   VaultDocumentVersion[]
+  taxRules                TaxRule[]
+  financialTemplates      FinancialTemplate[]
+  financialOffers         FinancialOffer[]
+  financialOfferVersions  FinancialOfferVersion[]
+  documentJobs            DocumentJob[]
+  notificationPreferences NotificationPreference[]
+  notifications           Notification[]
+  notificationAttempts    NotificationAttempt[]
+  invoices                Invoice[]
+  paymentTransactions     PaymentTransaction[]
+  paymentEvents           PaymentEvent[]
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
 }
 
 model CompanyMembership {
   companyId String
-  userId String
-  role String @default("member")
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId    String
+  role      String   @default("member")
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   createdAt DateTime @default(now())
+
   @@id([companyId, userId])
   @@index([userId])
 }
 
 model AuthSession {
-  id String @id @default(cuid())
-  tokenDigest String @unique
-  userId String
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  expiresAt DateTime
-  revokedAt DateTime?
-  createdAt DateTime @default(now())
+  id          String    @id @default(cuid())
+  tokenDigest String    @unique
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
   @@index([userId, expiresAt])
 }
 
 model MfaFactor {
-  userId String @id
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
-  encryptedSecret String
-  enabled Boolean @default(false)
+  userId           String   @id
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  encryptedSecret  String
+  enabled          Boolean  @default(false)
   lastAcceptedStep Int?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 }
 
 model PasswordCredential {
-  userId String @id
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId       String   @id
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   passwordHash String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 }
 
 model KnowledgeContent {
-  id String @id @default(cuid())
-  companyId String
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  title String
-  text String
-  approved Boolean @default(false)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                 String    @id @default(cuid())
+  companyId          String
+  company            Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  title              String
+  text               String
+  approved           Boolean   @default(false)
+  kind               String    @default("reference")
+  evidenceDocumentId String?
+  createdBy          String?
+  approvedBy         String?
+  approvedAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
   @@index([companyId, approved])
 }
 
 model TenderObservationVersion {
-  bidDrafts BidDraft[]
-  id String @id @default(cuid())
-  identity String
-  fingerprint String
-  sourceId String
+  bidDrafts         BidDraft[]
+  id                String     @id @default(cuid())
+  identity          String
+  fingerprint       String
+  sourceId          String
   externalReference String
-  provenance String
-  payloadJson String
-  fetchedAt DateTime
-  createdAt DateTime @default(now())
+  provenance        String
+  payloadJson       String
+  fetchedAt         DateTime
+  createdAt         DateTime   @default(now())
+
   @@unique([identity, fingerprint])
   @@index([sourceId, externalReference, fetchedAt])
 }
 
 model LoginAttempt {
-  id String @id
-  count Int @default(0)
+  id        String   @id
+  count     Int      @default(0)
   expiresAt DateTime
+
   @@index([expiresAt])
 }
 
 model CollectionLease {
-  id String @id
-  owner String
+  id        String   @id
+  owner     String
   expiresAt DateTime
 }
 
 model CollectionRun {
-  id String @id @default(cuid())
-  status String
+  id          String    @id @default(cuid())
+  status      String
   sourcesJson String
   resultsJson String?
-  startedAt DateTime @default(now())
-  finishedAt DateTime?
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+
   @@index([startedAt])
 }
 
 model BidDraft {
-  id String @id @default(cuid())
-  companyId String
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  observationId String
-  observation TenderObservationVersion @relation(fields: [observationId], references: [id], onDelete: Restrict)
-  title String
-  stage String @default("drafting")
-  createdBy String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id              String                   @id @default(cuid())
+  companyId       String
+  company         Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  observationId   String
+  observation     TenderObservationVersion @relation(fields: [observationId], references: [id], onDelete: Restrict)
+  title           String
+  stage           String                   @default("drafting")
+  version         Int                      @default(1)
+  responsibleId   String?
+  internalDueOn   String?
+  daoAnalyses     DaoAnalysis[]
+  sections        BidSection[]
+  tasks           BidTask[]
+  comments        BidComment[]
+  financialOffers FinancialOffer[]
+  documentJobs    DocumentJob[]
+  createdBy       String
+  createdAt       DateTime                 @default(now())
+  updatedAt       DateTime                 @updatedAt
+
   @@index([companyId, updatedAt])
 }
 
 model PublisherSnapshot {
-  id String @id @default(cuid())
-  sourceId String
-  sha256 String
-  sourceUrl String
-  kind String
-  body String
+  id         String   @id @default(cuid())
+  sourceId   String
+  sha256     String
+  sourceUrl  String
+  kind       String
+  body       String
   lastSeenAt DateTime
-  createdAt DateTime @default(now())
+  createdAt  DateTime @default(now())
+
   @@unique([sourceId, sha256])
   @@index([sourceId, lastSeenAt])
 }
 
 model CompanySubscription {
-  companyId String @id
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  plan String
-  status String
+  companyId  String   @id
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  plan       String
+  status     String
   validUntil DateTime
-  updatedAt DateTime @updatedAt
+  updatedAt  DateTime @updatedAt
 }
 
 model CompanyUsage {
   companyId String
-  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  month String
-  feature String
-  count Int @default(0)
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  month     String
+  feature   String
+  count     Int     @default(0)
+
   @@id([companyId, month, feature])
+}
+
+/// Only the token digest is stored. Accepting consumes the row once.
+model CompanyInvitation {
+  id          String    @id @default(cuid())
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  email       String
+  role        String
+  tokenDigest String    @unique
+  invitedBy   String
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([companyId, createdAt])
+}
+
+/// Append-only: the runtime role may insert and read, never update or delete.
+model AuditEvent {
+  id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  actorId     String
+  entityType  String
+  entityId    String
+  action      String
+  detailsJson String   @default("{}")
+  createdAt   DateTime @default(now())
+
+  @@index([companyId, createdAt])
+  @@index([companyId, entityType, entityId])
+}
+
+/// Per-user favourite/read state on a public notice identity.
+model OpportunityMark {
+  companyId String
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId    String
+  identity  String
+  favorite  Boolean   @default(false)
+  readAt    DateTime?
+  updatedAt DateTime  @updatedAt
+
+  @@id([companyId, userId, identity])
+}
+
+/// One analysed DAO file. pagesJson keeps the original page numbers for citations.
+model DaoAnalysis {
+  id               String    @id @default(cuid())
+  companyId        String
+  company          Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bidDraftId       String?
+  bidDraft         BidDraft? @relation(fields: [bidDraftId], references: [id], onDelete: SetNull)
+  fileName         String
+  sha256           String
+  status           String    @default("pending")
+  engine           String?
+  model            String?
+  pagesJson        String    @default("[]")
+  requirementsJson String    @default("[]")
+  metricsJson      String    @default("{}")
+  errorCode        String?
+  createdBy        String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([companyId, createdAt])
+}
+
+/// Current text of a memoir section, shared by the editor and offline synchronisation.
+model BidSection {
+  id             String              @id @default(cuid())
+  companyId      String
+  company        Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bidDraftId     String
+  bidDraft       BidDraft            @relation(fields: [bidDraftId], references: [id], onDelete: Cascade)
+  sectionKey     String
+  title          String              @default("")
+  kind           String              @default("free")
+  position       Int                 @default(0)
+  body           String              @default("")
+  citationsJson  String              @default("[]")
+  unverifiedJson String              @default("[]")
+  status         String              @default("draft")
+  version        Int                 @default(1)
+  updatedBy      String
+  validatedBy    String?
+  validatedAt    DateTime?
+  versions       BidSectionVersion[]
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+
+  @@unique([bidDraftId, sectionKey])
+  @@index([companyId, bidDraftId])
+}
+
+/// Immutable history of a section.
+model BidSectionVersion {
+  id            String     @id @default(cuid())
+  companyId     String
+  company       Company    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  sectionId     String
+  section       BidSection @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+  version       Int
+  body          String
+  citationsJson String     @default("[]")
+  origin        String
+  authorId      String
+  createdAt     DateTime   @default(now())
+
+  @@unique([sectionId, version])
+  @@index([companyId])
+}
+
+/// parentId makes a sub-task; one level only, enforced by the service.
+model BidTask {
+  id          String    @id @default(cuid())
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bidDraftId  String
+  bidDraft    BidDraft  @relation(fields: [bidDraftId], references: [id], onDelete: Cascade)
+  parentId    String?
+  parent      BidTask?  @relation("SubTasks", fields: [parentId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  children    BidTask[] @relation("SubTasks")
+  title       String
+  description String    @default("")
+  assigneeId  String?
+  status      String    @default("todo")
+  dueOn       String?
+  version     Int       @default(1)
+  createdBy   String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([companyId, bidDraftId])
+  @@index([companyId, assigneeId, status])
+}
+
+model BidComment {
+  id         String    @id @default(cuid())
+  companyId  String
+  company    Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bidDraftId String
+  bidDraft   BidDraft  @relation(fields: [bidDraftId], references: [id], onDelete: Cascade)
+  taskId     String?
+  authorId   String
+  body       String
+  deletedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([companyId, bidDraftId, createdAt])
+}
+
+/// Dates are calendar days (YYYY-MM-DD), see document-validity.
+model VaultDocument {
+  id             String                 @id @default(cuid())
+  companyId      String
+  company        Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  kind           String
+  label          String
+  reference      String?
+  issuedOn       String?
+  expiresOn      String?
+  reusable       Boolean                @default(true)
+  currentVersion Int                    @default(0)
+  archivedAt     DateTime?
+  createdBy      String
+  versions       VaultDocumentVersion[]
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  @@index([companyId, kind])
+  @@index([expiresOn])
+}
+
+/// File bytes live encrypted outside the database; keyId names the AES key used.
+model VaultDocumentVersion {
+  id         String        @id @default(cuid())
+  companyId  String
+  company    Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  documentId String
+  document   VaultDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  version    Int
+  fileName   String
+  mediaType  String
+  sizeBytes  Int
+  sha256     String
+  storageKey String        @unique
+  keyId      String
+  uploadedBy String
+  createdAt  DateTime      @default(now())
+
+  @@unique([documentId, version])
+  @@index([companyId])
+  @@index([keyId])
+}
+
+/// A rate is usable only once a person has validated it. No country rate is built in.
+model TaxRule {
+  id              String    @id @default(cuid())
+  companyId       String
+  company         Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  label           String
+  rateBasisPoints Int
+  validatedBy     String?
+  validatedAt     DateTime?
+  active          Boolean   @default(true)
+  createdBy       String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([companyId, active])
+}
+
+model FinancialTemplate {
+  id          String   @id @default(cuid())
+  companyId   String
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name        String
+  kind        String
+  contentJson String
+  createdBy   String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([companyId, kind, name])
+}
+
+model FinancialOffer {
+  id             String                  @id @default(cuid())
+  companyId      String
+  company        Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bidDraftId     String?
+  bidDraft       BidDraft?               @relation(fields: [bidDraftId], references: [id], onDelete: SetNull)
+  title          String
+  currency       String                  @default("GNF")
+  status         String                  @default("draft")
+  currentVersion Int                     @default(0)
+  createdBy      String
+  versions       FinancialOfferVersion[]
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  @@index([companyId, updatedAt])
+}
+
+/// Immutable. internalJson (costs, margins) must never reach a buyer document.
+model FinancialOfferVersion {
+  id           String         @id @default(cuid())
+  companyId    String
+  company      Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  offerId      String
+  offer        FinancialOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  version      Int
+  linesJson    String
+  internalJson String         @default("{}")
+  taxesJson    String         @default("[]")
+  netMinor     BigInt
+  taxMinor     BigInt
+  grossMinor   BigInt
+  createdBy    String
+  createdAt    DateTime       @default(now())
+
+  @@unique([offerId, version])
+  @@index([companyId])
+}
+
+/// Queue row for the isolated document worker. Leased by one worker at a time.
+model DocumentJob {
+  id             String    @id @default(cuid())
+  companyId      String
+  company        Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  bidDraftId     String?
+  bidDraft       BidDraft? @relation(fields: [bidDraftId], references: [id], onDelete: SetNull)
+  kind           String
+  status         String    @default("queued")
+  progress       Int       @default(0)
+  inputJson      String
+  inputSha256    String
+  outputKey      String?
+  outputName     String?
+  mediaType      String?
+  outputSha256   String?
+  outputBytes    Int?
+  errorCode      String?
+  attempts       Int       @default(0)
+  leaseOwner     String?
+  leaseExpiresAt DateTime?
+  createdBy      String
+  finishedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([companyId, createdAt])
+}
+
+/// No row means no consent: nothing is sent.
+model NotificationPreference {
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId      String
+  channel     String
+  template    String
+  enabled     Boolean   @default(false)
+  destination String?
+  consentAt   DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  @@id([companyId, userId, channel, template])
+}
+
+/// Persistent outbox.
+model Notification {
+  id                String                @id @default(cuid())
+  companyId         String
+  company           Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId            String
+  channel           String
+  template          String
+  dedupeKey         String
+  payloadJson       String                @default("{}")
+  status            String                @default("pending")
+  attempts          Int                   @default(0)
+  scheduledFor      DateTime              @default(now())
+  leaseOwner        String?
+  leaseExpiresAt    DateTime?
+  providerMessageId String?
+  history           NotificationAttempt[]
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  @@unique([companyId, userId, channel, template, dedupeKey])
+  @@index([status, scheduledFor])
+}
+
+model NotificationAttempt {
+  id             String       @id @default(cuid())
+  companyId      String
+  company        Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  notificationId String
+  notification   Notification @relation(fields: [notificationId], references: [id], onDelete: Cascade)
+  attempt        Int
+  outcome        String
+  providerStatus Int?
+  errorCode      String?
+  createdAt      DateTime     @default(now())
+
+  @@unique([notificationId, attempt])
+  @@index([companyId])
+}
+
+/// Amounts are BigInt minor units; GNF has no minor unit, so 1 = 1 GNF.
+model Invoice {
+  id           String               @id @default(cuid())
+  companyId    String
+  company      Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  number       String               @unique
+  plan         String
+  months       Int
+  currency     String               @default("GNF")
+  amountMinor  BigInt
+  status       String               @default("open")
+  dueOn        String
+  paidAt       DateTime?
+  createdBy    String
+  transactions PaymentTransaction[]
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  @@index([companyId, createdAt])
+}
+
+model PaymentTransaction {
+  id                String   @id @default(cuid())
+  companyId         String
+  company           Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoiceId         String
+  invoice           Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  provider          String
+  providerReference String
+  currency          String
+  amountMinor       BigInt
+  status            String   @default("initiated")
+  createdBy         String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([provider, providerReference])
+  @@index([companyId, invoiceId])
+}
+
+/// The web role may only insert an unassigned, verified event; the worker matches it.
+model PaymentEvent {
+  id                String    @id @default(cuid())
+  companyId         String?
+  company           Company?  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  provider          String
+  eventId           String
+  fingerprint       String
+  providerReference String
+  currency          String
+  amountMinor       BigInt
+  providerStatus    String
+  outcome           String    @default("received")
+  processedAt       DateTime?
+  createdAt         DateTime  @default(now())
+
+  @@unique([provider, eventId])
+  @@index([outcome, createdAt])
 }
