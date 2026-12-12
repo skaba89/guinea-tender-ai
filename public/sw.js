@@ -1,6 +1,7 @@
 // Keeps one page usable without a network: /offline and its static files.
-// That page is prerendered and contains no user data. Nothing under /api, and no
-// other page, is ever stored: company data stays in IndexedDB, under its own rules.
+// That page contains no user data, and is stored with its headers: its security policy
+// and its scripts share one nonce. Nothing under /api, and no other page, is ever stored:
+// company data stays in IndexedDB, under its own rules.
 const CACHE = 'tender360-shell-v1';
 const SHELL = '/offline';
 
