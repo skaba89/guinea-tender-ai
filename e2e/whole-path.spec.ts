@@ -98,7 +98,7 @@ test('from a notice to the approved dossier, with a second person', async ({ bro
   // Complete dossier.
   await member.goto('/workspace/proposals');
   await member.getByLabel('Candidature', { exact: true }).selectOption(draftId);
-  await expect(member.getByLabel('Offre financière')).toContainText(offer);
+  await expect(member.getByLabel('Offre financière', { exact: true })).toContainText(offer);
   await expect(member.getByRole('checkbox', { name: new RegExp('RCCM du dossier complet') })).toBeChecked();
   await member.getByLabel('Nom du signataire').fill('Personne Fictive');
   await member.getByLabel('Qualité du signataire').fill('Gérante');
