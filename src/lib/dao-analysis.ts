@@ -51,7 +51,7 @@ const metricsSchema = z.object({
 export type AnalysisMetrics = z.infer<typeof metricsSchema>;
 
 export class DaoAnalysisError extends Error {
-  constructor(readonly code: 'not_found' | 'conflict' | 'draft_not_found' | 'draft_locked' | 'duplicate_file' | 'too_many_pages' | 'unknown_requirement' | 'quote_not_found' | 'evidence_not_found' | 'not_validated' | 'busy' | 'read_automatically' | 'page_reviewed') { super(code); this.name = 'DaoAnalysisError'; }
+  constructor(readonly code: 'not_found' | 'conflict' | 'draft_not_found' | 'draft_locked' | 'duplicate_file' | 'too_many_pages' | 'unknown_requirement' | 'quote_not_found' | 'evidence_not_found' | 'not_validated' | 'busy' | 'read_automatically' | 'page_reviewed' | 'already_attached') { super(code); this.name = 'DaoAnalysisError'; }
 }
 
 const read = (row: DaoAnalysis) => ({
@@ -314,6 +314,20 @@ export async function listEvidence(tx: TenantTx, companyId: string, withVault: b
   const knowledge = await tx.knowledgeContent.findMany({ where: { companyId, approved: true }, orderBy: { title: 'asc' }, take: 500, select: { id: true, title: true } });
   const vault = withVault ? await tx.vaultDocument.findMany({ where: { companyId, archivedAt: null }, orderBy: { label: 'asc' }, take: 500, select: { id: true, label: true, expiresOn: true } }) : [];
   return { knowledge, vault };
+}
+
+/**
+ * Attaches an analysis received without a bid. Never moved nor detached afterwards: the
+ * sections of the memoir may quote its requirements.
+ */
+export async function attachAnalysis(tx: TenantTx, input: { companyId: string; userId: string; id: string; revision: number; bidDraftId: string }) {
+  const { row, metrics } = await lockAnalysis(tx, input.companyId, input.id);
+  if (row.bidDraftId) throw new DaoAnalysisError('already_attached');
+  if (metrics.revision !== input.revision) throw new DaoAnalysisError('conflict');
+  await lockDraft(tx, input.companyId, input.bidDraftId);
+  const updated = await tx.daoAnalysis.update({ where: { id: row.id }, data: { bidDraftId: input.bidDraftId, metricsJson: JSON.stringify({ ...metrics, revision: metrics.revision + 1 }) } });
+  await recordAudit(tx, { companyId: input.companyId, actorId: input.userId, entityType: 'dao_analysis', entityId: row.id, action: 'dao.attached', details: { bidDraftId: input.bidDraftId } });
+  return viewAnalysis(updated);
 }
 
 export async function deleteAnalysis(tx: TenantTx, input: { companyId: string; userId: string; id: string }) {
