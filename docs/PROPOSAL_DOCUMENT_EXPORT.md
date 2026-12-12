@@ -1,2 +1,0 @@
-# Reviewable proposal document
-The renderer creates a standalone, escaped HTML document for review and browser printing. No external resources or scripts. This is not a native DOCX or PDF file, not a signed offer, and not an approved submission. The input must be produced from company-scoped approved content on the server. An authenticated download route and native document formats are separate work items.

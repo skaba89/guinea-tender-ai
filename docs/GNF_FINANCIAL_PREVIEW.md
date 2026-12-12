@@ -1,2 +1,0 @@
-# Internal GNF quotation preview
-Authenticated bid:write access. Computes safe integer GNF net, costs, margin and tax from explicitly supplied basis points. No statutory tax rate inferred. Internal preview includes costs and must never be treated as a customer-facing export. No persistence, invoice or submission. Human review required. Only origin guard tested so far; full authenticated and browser tests remain.

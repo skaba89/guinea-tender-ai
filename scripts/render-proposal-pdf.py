@@ -11,7 +11,8 @@ def render(source: Path, target: Path):
     if source.stat().st_size > 5 * 1024 * 1024:
         raise ValueError("HTML too large")
     html = source.read_text(encoding="utf-8")
-    if "Soumission non autorisée" not in html:
+    # A document is either declared final by the factory or visibly a draft; anything else is refused.
+    if not any(mark in html for mark in ("Soumission non autorisée", ">BROUILLON<", 'data-document-status="definitif"')):
         raise ValueError("Missing draft review notice")
     data = HTML(string=html, url_fetcher=deny_external).write_pdf()
     if not data.startswith(b"%PDF-") or len(data) > 20 * 1024 * 1024:

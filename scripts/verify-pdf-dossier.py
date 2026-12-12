@@ -1,21 +1,47 @@
-import sys
-import json
 import hashlib
+import json
+import sys
 from io import BytesIO
 from zipfile import ZipFile
+
 from pypdf import PdfReader
+
+# The approved fixture is checked by default; "draft" as second argument checks the other one.
+draft = sys.argv[2:] == ["draft"]
+
+
+def text_of(data: bytes) -> str:
+    return " ".join(" ".join(page.extract_text() for page in PdfReader(BytesIO(data)).pages).split())
+
+
 with ZipFile(sys.argv[1]) as z:
     assert z.testzip() is None
-    assert set(z.namelist()) == {"proposal.pdf", "proposal.docx", "financial.xlsx", "proposal.html", "readiness.json", "manifest.json"}
+    names = set(z.namelist())
     manifest = json.loads(z.read("manifest.json"))
-    assert not manifest["submissionAuthorized"]
-    readiness = json.loads(z.read("readiness.json"))
-    assert readiness["requiresHumanReview"] and not readiness["submissionAuthorized"]
-    assert readiness["requirements"] == [{"id": "R1", "title": "Expérience", "status": "drafted", "referenceIds": ["E1"], "missingReferenceIds": []}]
-    assert {entry["name"] for entry in manifest["files"]} == set(z.namelist()) - {"manifest.json"}
+    assert {entry["path"] for entry in manifest["files"]} == names - {"manifest.json", "SHA256SUMS"}
     for entry in manifest["files"]:
-        assert hashlib.sha256(z.read(entry["name"])).hexdigest() == entry["sha256"]
-    text = "\n".join(p.extract_text() for p in PdfReader(BytesIO(z.read("proposal.pdf"))).pages)
-    assert "Références techniques approuvées" in text
-    assert "Soumission non autorisée" in text
+        assert hashlib.sha256(z.read(entry["path"])).hexdigest() == entry["sha256"], entry
+    sums = dict(reversed(line.split("  ", 1)) for line in z.read("SHA256SUMS").decode().splitlines())
+    assert set(sums) == names - {"SHA256SUMS"}
+    assert all(hashlib.sha256(z.read(path)).hexdigest() == digest for path, digest in sums.items())
+
+    states = {entry["path"]: entry["status"] for entry in manifest["files"]}
+    produced = [state for state in states.values() if state in ("brouillon", "validé")]
+    assert manifest["status"] == ("brouillon" if draft else "approuvé")
+    assert manifest["bid"]["approvedVersion"] == (None if draft else 7)
+    assert len(produced) == 9 and set(produced) == {"brouillon" if draft else "validé"}, states
+
+    for path in names:
+        if path.endswith(".pdf") and not path.startswith("05_"):
+            text = text_of(z.read(path))
+            internal = path.startswith("99_")
+            assert ("BROUILLON" in text) == (draft and not internal), path
+    memoir = text_of(z.read("02_Memoire_technique.pdf"))
+    assert "Compréhension du besoin" in memoir and "Procès-verbal de recette" in memoir
+    assert ("non validée" in memoir) == draft
+    # 23 446 875 + 47 500 000 + 24 166 664, less 2.5 %, plus 18 %
+    offer = text_of(z.read("04_Offre_financiere/Offre_financiere.pdf"))
+    assert "109 428 127 GNF" in offer.replace(" ", " ").replace(" ", " "), offer[-600:]
+    everything = b"".join(z.read(path) for path in names).lower()
+    assert b"unitcost" not in everything and b"marginminor" not in everything
 print("Complete PDF dossier PASS")

@@ -10,11 +10,11 @@ const schedule = {
 };
 
 /** Every part of the archive, so that nothing can hide outside the visible sheet. */
-export function unzip(zip: Buffer) {
+export function unzip(zip: Buffer, encoding: BufferEncoding = 'utf8') {
   const parts: Record<string, string> = {};
   for (let offset = 0; zip.readUInt32LE(offset) === 0x04034b50;) {
     const nameLength = zip.readUInt16LE(offset + 26), size = zip.readUInt32LE(offset + 18), start = offset + 30 + nameLength;
-    parts[zip.subarray(offset + 30, start).toString()] = inflateRawSync(zip.subarray(start, start + size)).toString();
+    parts[zip.subarray(offset + 30, start).toString()] = inflateRawSync(zip.subarray(start, start + size)).toString(encoding);
     offset = start + size;
   }
   return parts;

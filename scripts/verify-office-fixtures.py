@@ -5,22 +5,20 @@ from decimal import Decimal, ROUND_HALF_UP
 from docx import Document
 from openpyxl import load_workbook
 root = Path(sys.argv[1])
-for name in ("proposal.docx", "financial.xlsx"):
+for name in ("proposal.docx", "compliance.xlsx"):
     with ZipFile(root / name) as z:
         assert z.testzip() is None
 doc = Document(root / "proposal.docx")
 text = "\n".join(p.text for p in doc.paragraphs)
 assert "Équipe & expérience <validée>" in text
-assert "Référence : E1" in text and "E2" in text
-assert "Soumission non autorisée" in text
-book = load_workbook(root / "financial.xlsx", read_only=True, data_only=False)
-try:
-    sheet = book["Offre financière"]
-    assert sheet["A3"].value == "=1+1" and sheet["A3"].data_type == "s"
-    assert sheet["E3"].value == 200 and sheet["E4"].value == 200
-    assert 73 not in [c.value for row in sheet.iter_rows() for c in row]
-finally:
-    book.close()
+assert "Brouillon : candidature non approuvée ; 1 section non validée ; 1 section à rédiger." in text
+assert "Moyens matériels" in text
+assert doc.sections[0].header.paragraphs[0].text.endswith("BROUILLON")
+assert [p.text for p in doc.paragraphs if p.style.name == "heading 1"][:2] == ["Équipe & expérience <validée>", "Méthodologie"]
+assert [cell.text for cell in doc.tables[1].rows[5].cells] == ["Recette et formation", "S16", "S17", "Procès-verbal de recette"]
+matrix = load_workbook(root / "compliance.xlsx")["Conformité"]
+formula_like = [cell for row in matrix.iter_rows() for cell in row if cell.value == "=1+1"]
+assert len(formula_like) == 1 and formula_like[0].data_type == "s"
 
 
 def rounded(value, places):
