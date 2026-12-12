@@ -28,4 +28,10 @@ export async function api<T>(path: string, options: { method?: 'GET' | 'POST' | 
   throw new ApiError(response.status, detail ?? messages[response.status] ?? 'Service momentanément indisponible. Réessayez.', body);
 }
 
+/** Adds the parameters that have a value to a path. */
+export function withQuery(path: string, values: Record<string, string | number | undefined>) {
+  const query = new URLSearchParams(Object.entries(values).flatMap(([key, value]) => value === undefined || value === '' ? [] : [[key, String(value)]]));
+  return `${path}?${query}`;
+}
+
 export const errorMessage = (error: unknown) => error instanceof Error ? error.message : 'Erreur inattendue.';

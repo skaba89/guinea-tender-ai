@@ -1,15 +1,9 @@
-import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
+import type { Metadata } from 'next';
 import { OpportunityExplorer } from '@/components/opportunity-explorer';
-import { db } from '@/lib/db';
-import { SESSION_COOKIE } from '@/lib/session-http';
-import { resolveSession } from '@/lib/session-repository';
+import { requirePageSession } from '@/lib/page-session';
 
-export const dynamic = 'force-dynamic';
-export const metadata = { title: 'Opportunités — Tender360 Africa' };
-
-export default async function OpportunitiesPage() {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  if (!token || !await resolveSession(db, token)) redirect('/login');
+export const metadata: Metadata = { title: 'Opportunités' };
+export default async function Page() {
+  await requirePageSession();
   return <OpportunityExplorer />;
 }
