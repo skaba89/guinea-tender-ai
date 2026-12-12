@@ -65,7 +65,7 @@ services:
     depends_on:
       tender360-demo-db: { condition: service_healthy }
     healthcheck:
-      test: ["CMD", "bun", "-e", "const r=await fetch('http://127.0.0.1:3000/api/ready');if(!r.ok)process.exit(1)"]
+      test: ["CMD", "node", "-e", "Promise.all(['/api/ready','/login'].map(p=>fetch('http://127.0.0.1:3000'+p))).then(all=>process.exit(all.every(r=>r.ok)?0:1),()=>process.exit(1))"]
       interval: 15s
       timeout: 5s
       retries: 8
