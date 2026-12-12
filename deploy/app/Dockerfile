@@ -25,6 +25,8 @@ RUN node node_modules/next/dist/bin/next build && cp -r .next/static .next/stand
 # Served by Node.js: Bun 1.3.4 cannot load the page renderer of Next.js 16.5.
 FROM oven/bun:1.3.4-debian AS runtime
 COPY --from=node /usr/local/bin/node /usr/local/bin/node
+# Security updates published since the base image was built.
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000
 COPY --from=build --chown=bun:bun /app/.next/standalone/ ./
