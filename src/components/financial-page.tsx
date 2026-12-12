@@ -9,7 +9,7 @@ import { OfferStatus, type Finance, type Offer } from '@/components/financial-ty
 import { TaxRules } from '@/components/tax-rules';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState, PageHeader, WorkspacePage } from '@/components/workspace-ui';
-import { apiGet, errorMessage } from '@/lib/api-client';
+import { api, errorMessage } from '@/lib/api-client';
 import { formatAmount } from '@/lib/financial-calculation';
 
 export function FinancialPage() {
@@ -20,12 +20,12 @@ export function FinancialPage() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const base = `/api/finance/offers?companyId=${encodeURIComponent(companyId)}`;
-  const query = useQuery({ queryKey: ['finance', companyId], enabled: can('finance:read'), queryFn: ({ signal }) => apiGet<Finance>(base, signal) });
+  const query = useQuery({ queryKey: ['finance', companyId], enabled: can('finance:read'), queryFn: ({ signal }) => api<Finance>(base, { signal }) });
   const finance = query.data, reload = () => queryClient.invalidateQueries({ queryKey: ['finance', companyId] });
 
   async function openOffer(offerId: string, version?: number) {
     setBusy(true); setError('');
-    try { setOpen({ offer: await apiGet<Offer>(`${base}&offerId=${offerId}${version ? `&version=${version}` : ''}`) }); }
+    try { setOpen({ offer: await api<Offer>(`${base}&offerId=${offerId}${version ? `&version=${version}` : ''}`) }); }
     catch (reason) { setError(errorMessage(reason)); }
     finally { setBusy(false); }
   }

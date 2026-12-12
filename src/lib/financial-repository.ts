@@ -47,14 +47,24 @@ async function prepareVersion(tx: TenantTx, companyId: string, input: OfferConte
   }
 }
 
-async function assertBid(tx: TenantTx, companyId: string, bidDraftId: string | null) {
-  if (bidDraftId && !await tx.bidDraft.count({ where: { id: bidDraftId, companyId } })) throw new HttpError(404, 'Candidature introuvable.');
+/**
+ * An offer attached to a bid changes only while the bid is being drafted. The conditional
+ * update locks the bid row and raises its version, so an approval based on an earlier
+ * reading fails, and a change that arrives after the review request is refused.
+ */
+async function lockDraftingBids(tx: TenantTx, companyId: string, bidDraftIds: readonly (string | null)[]) {
+  for (const bidDraftId of [...new Set(bidDraftIds)].filter(value => value !== null).sort()) {
+    const locked = await tx.bidDraft.updateMany({ where: { id: bidDraftId, companyId, stage: 'drafting' }, data: { version: { increment: 1 } } });
+    if (locked.count === 1) continue;
+    if (!await tx.bidDraft.count({ where: { id: bidDraftId, companyId } })) throw new HttpError(404, 'Candidature introuvable.');
+    throw new HttpError(409, 'La candidature est en revue ou déjà approuvée. Renvoyez-la en rédaction pour modifier son offre financière.');
+  }
 }
 
 export async function createOffer(db: PrismaClient, userId: string, input: z.infer<typeof createOfferSchema>) {
   const { companyId } = input;
   return withTenant(db, userId, companyId, 'finance:write', async tx => {
-    await assertBid(tx, companyId, input.bidDraftId);
+    await lockDraftingBids(tx, companyId, [input.bidDraftId]);
     const version = await prepareVersion(tx, companyId, input);
     const offer = await tx.financialOffer.create({ data: { companyId, title: input.title, currency: input.currency, bidDraftId: input.bidDraftId, currentVersion: 1, createdBy: userId } });
     await tx.financialOfferVersion.create({ data: { ...version, companyId, offerId: offer.id, version: 1, createdBy: userId } });
@@ -67,10 +77,11 @@ export async function createOffer(db: PrismaClient, userId: string, input: z.inf
 export async function saveOfferVersion(db: PrismaClient, userId: string, input: z.infer<typeof saveVersionSchema>) {
   const { companyId, offerId, expectedVersion } = input, next = expectedVersion + 1;
   return withTenant(db, userId, companyId, 'finance:write', async tx => {
-    if (!await tx.financialOffer.count({ where: { id: offerId, companyId } })) throw new HttpError(404, 'Offre introuvable.');
-    await assertBid(tx, companyId, input.bidDraftId);
+    const offer = await tx.financialOffer.findFirst({ where: { id: offerId, companyId }, select: { bidDraftId: true } });
+    if (!offer) throw new HttpError(404, 'Offre introuvable.');
+    await lockDraftingBids(tx, companyId, [offer.bidDraftId, input.bidDraftId]);
     const version = await prepareVersion(tx, companyId, input);
-    const changed = await tx.financialOffer.updateMany({ where: { id: offerId, companyId, currentVersion: expectedVersion }, data: { currentVersion: next, title: input.title, bidDraftId: input.bidDraftId, status: 'draft' } });
+    const changed = await tx.financialOffer.updateMany({ where: { id: offerId, companyId, currentVersion: expectedVersion, bidDraftId: offer.bidDraftId }, data: { currentVersion: next, title: input.title, bidDraftId: input.bidDraftId, status: 'draft' } });
     if (changed.count !== 1) throw conflict();
     await tx.financialOfferVersion.create({ data: { ...version, companyId, offerId, version: next, createdBy: userId } });
     await recordAudit(tx, { companyId, actorId: userId, entityType: 'financial_offer', entityId: offerId, action: 'finance.version_saved', details: { version: next, lines: input.lines.length } });
@@ -82,8 +93,11 @@ export async function saveOfferVersion(db: PrismaClient, userId: string, input: 
 export async function changeOfferStatus(db: PrismaClient, userId: string, input: z.infer<typeof offerStatusSchema>) {
   const { companyId, offerId, expectedVersion, action } = input;
   return withTenant(db, userId, companyId, 'bid:approve', async tx => {
+    const offer = await tx.financialOffer.findFirst({ where: { id: offerId, companyId }, select: { bidDraftId: true } });
+    if (!offer) throw new HttpError(404, 'Offre introuvable.');
+    await lockDraftingBids(tx, companyId, [offer.bidDraftId]);
     const changed = await tx.financialOffer.updateMany({
-      where: { id: offerId, companyId, currentVersion: expectedVersion, status: action === 'validate' ? 'draft' : 'validated' },
+      where: { id: offerId, companyId, bidDraftId: offer.bidDraftId, currentVersion: expectedVersion, status: action === 'validate' ? 'draft' : 'validated' },
       data: { status: action === 'validate' ? 'validated' : 'draft' },
     });
     if (changed.count !== 1) throw conflict();
@@ -98,7 +112,7 @@ export async function listFinance(db: PrismaClient, userId: string, companyId: s
     return {
       offers: offers.map(({ versions, ...offer }) => ({ ...offer, netMinor: versions[0]?.netMinor ?? null, grossMinor: versions[0]?.grossMinor ?? null })),
       taxRules: await tx.taxRule.findMany({ where: { companyId, active: true }, orderBy: { createdAt: 'asc' }, take: 100, select: { id: true, label: true, rateBasisPoints: true, validatedAt: true } }),
-      bids: await tx.bidDraft.findMany({ where: { companyId }, orderBy: { updatedAt: 'desc' }, take: 100, select: { id: true, title: true } }),
+      bids: await tx.bidDraft.findMany({ where: { companyId, stage: 'drafting' }, orderBy: { updatedAt: 'desc' }, take: 100, select: { id: true, title: true } }),
     };
   });
 }
@@ -106,7 +120,7 @@ export async function listFinance(db: PrismaClient, userId: string, companyId: s
 /** Internal view, with costs. Only for finance:read; never feed it to a document. */
 export async function readOffer(db: PrismaClient, userId: string, companyId: string, offerId: string, version?: number) {
   return withTenant(db, userId, companyId, 'finance:read', async tx => {
-    const offer = await tx.financialOffer.findFirst({ where: { id: offerId, companyId }, include: { versions: { orderBy: { version: 'desc' }, take: 100, select: { version: true, createdAt: true, netMinor: true, grossMinor: true } } } });
+    const offer = await tx.financialOffer.findFirst({ where: { id: offerId, companyId }, include: { bidDraft: { select: { title: true, stage: true } }, versions: { orderBy: { version: 'desc' }, take: 100, select: { version: true, createdAt: true, netMinor: true, grossMinor: true } } } });
     const row = offer && await tx.financialOfferVersion.findFirst({ where: { companyId, offerId, version: version ?? offer.currentVersion } });
     if (!offer || !row) throw new HttpError(404, 'Offre introuvable.');
     const { companyId: _company, createdBy: _author, ...visible } = offer;

@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ErrorState, Panel } from '@/components/workspace-ui';
-import { apiSend, errorMessage } from '@/lib/api-client';
+import { api, errorMessage } from '@/lib/api-client';
 import { parseRate, rateToText } from '@/lib/financial-calculation';
 
 export function TaxRules({ companyId, taxRules, onChanged }: { companyId: string; taxRules: TaxRule[]; onChanged: () => Promise<void> }) {
@@ -25,7 +25,7 @@ export function TaxRules({ companyId, taxRules, onChanged }: { companyId: string
     event.preventDefault();
     const element = event.currentTarget, form = new FormData(element), rateBasisPoints = parseRate(String(form.get('rate')));
     if (rateBasisPoints === null) return setError('Taux invalide : un nombre de 0 à 100, deux décimales au plus.');
-    if (await run(() => apiSend('POST', '/api/finance/tax-rules', { companyId, label: String(form.get('label')).trim(), rateBasisPoints }))) element.reset();
+    if (await run(() => api('/api/finance/tax-rules', { method: 'POST', body: { companyId, label: String(form.get('label')).trim(), rateBasisPoints } }))) element.reset();
   }
 
   return (
@@ -38,8 +38,8 @@ export function TaxRules({ companyId, taxRules, onChanged }: { companyId: string
               <span>{rule.label} — {rateToText(rule.rateBasisPoints)} %</span>
               <span className="flex flex-wrap items-center gap-2">
                 <Badge variant="outline" className={rule.validatedAt ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : ''}>{rule.validatedAt ? `Validée le ${new Date(rule.validatedAt).toLocaleDateString('fr-FR')}` : 'À valider'}</Badge>
-                {can('bid:approve') && !rule.validatedAt && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => apiSend('PATCH', '/api/finance/tax-rules', { companyId, taxRuleId: rule.id, action: 'validate' }))}><Check aria-hidden="true" />Valider ce taux</Button>}
-                {can('bid:approve') && <Button size="sm" variant="ghost" disabled={busy} aria-label={`Désactiver ${rule.label}`} onClick={() => run(() => apiSend('PATCH', '/api/finance/tax-rules', { companyId, taxRuleId: rule.id, action: 'deactivate' }))}><X aria-hidden="true" />Désactiver</Button>}
+                {can('bid:approve') && !rule.validatedAt && <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api('/api/finance/tax-rules', { method: 'PATCH', body: { companyId, taxRuleId: rule.id, action: 'validate' } }))}><Check aria-hidden="true" />Valider ce taux</Button>}
+                {can('bid:approve') && <Button size="sm" variant="ghost" disabled={busy} aria-label={`Désactiver ${rule.label}`} onClick={() => run(() => api('/api/finance/tax-rules', { method: 'PATCH', body: { companyId, taxRuleId: rule.id, action: 'deactivate' } }))}><X aria-hidden="true" />Désactiver</Button>}
               </span>
             </li>
           ))}

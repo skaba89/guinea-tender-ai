@@ -95,3 +95,22 @@ test('finance routes refuse a foreign origin before anything else', async () => 
     expect(response.headers.get('cache-control')).toBe('no-store');
   }
 });
+
+test('an offer is frozen once its bid leaves the drafting stage', async () => {
+  const observation = await db.tenderObservationVersion.create({ data: { identity: 'i', fingerprint: 'f', sourceId: 's', externalReference: 'r', provenance: 'demo', payloadJson: '{}', fetchedAt: new Date() } });
+  const [bid, other] = await Promise.all(['Frozen', 'Other'].map(title => db.bidDraft.create({ data: { companyId: a, observationId: observation.id, title, createdBy: 'member' } })));
+  const { id } = await createOffer(db, 'member', { ...content, companyId: a, currency: 'GNF', bidDraftId: bid.id });
+  // The change raises the bid version: an approval read before it is refused by bid-review.ts.
+  expect((await db.bidDraft.findUniqueOrThrow({ where: { id: bid.id } })).version).toBe(2);
+  for (const stage of ['in_review', 'approved', 'archived']) {
+    await db.bidDraft.update({ where: { id: bid.id }, data: { stage } });
+    expect(await status(createOffer(db, 'member', { ...content, companyId: a, currency: 'GNF', bidDraftId: bid.id }))).toBe(409);
+    for (const bidDraftId of [bid.id, null, other.id]) expect(await status(saveOfferVersion(db, 'member', { ...content, companyId: a, offerId: id, expectedVersion: 1, bidDraftId }))).toBe(409);
+    expect(await status(changeOfferStatus(db, 'approver', { companyId: a, offerId: id, expectedVersion: 1, action: 'validate' }))).toBe(409);
+  }
+  expect((await db.financialOffer.findUniqueOrThrow({ where: { id } })).currentVersion).toBe(1);
+  expect((await db.bidDraft.findUniqueOrThrow({ where: { id: other.id } })).version).toBe(1);
+  await db.bidDraft.update({ where: { id: bid.id }, data: { stage: 'drafting' } });
+  expect(await status(saveOfferVersion(db, 'member', { ...content, companyId: a, offerId: id, expectedVersion: 1, bidDraftId: bid.id }))).toBe(200);
+  expect(await status(createOffer(db, 'member', { ...content, companyId: a, currency: 'GNF', bidDraftId: 'unknown' }))).toBe(404);
+});

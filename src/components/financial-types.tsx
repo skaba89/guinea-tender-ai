@@ -5,7 +5,7 @@ export type TaxRule = { id: string; label: string; rateBasisPoints: number; vali
 type OfferSummary = { id: string; title: string; currency: Currency; status: string; currentVersion: number; updatedAt: string; netMinor: string | null; grossMinor: string | null };
 export type Finance = { offers: OfferSummary[]; taxRules: TaxRule[]; bids: { id: string; title: string }[] };
 export type Offer = {
-  id: string; title: string; currency: Currency; status: string; currentVersion: number; version: number; bidDraftId: string | null;
+  id: string; title: string; currency: Currency; status: string; currentVersion: number; version: number; bidDraftId: string | null; bidDraft: { title: string; stage: string } | null;
   lines: OfferLine[]; discountBasisPoints: number; taxes: OfferTax[]; unitCosts: Record<string, string>;
   versions: { version: number; createdAt: string; netMinor: string; grossMinor: string }[];
 };

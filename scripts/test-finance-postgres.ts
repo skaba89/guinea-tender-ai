@@ -5,8 +5,9 @@ import { createCompanyForUser } from '../src/lib/company-repository';
 import { changeTaxRule, createOffer, createTaxRule, exportSchedule, readOffer, saveOfferVersion } from '../src/lib/financial-repository';
 import { withCompanyScope } from '../src/lib/tenant-scope';
 
-if (process.env.RLS_TEST_DISPOSABLE_DATABASE !== 'true' || !process.env.DATABASE_URL) throw Error('Refusing to run: set RLS_TEST_DISPOSABLE_DATABASE=true on a throwaway database');
+if (process.env.RLS_TEST_DISPOSABLE_DATABASE !== 'true' || !process.env.DATABASE_URL || !process.env.ADMIN_DATABASE_URL) throw Error('Refusing to run: set RLS_TEST_DISPOSABLE_DATABASE=true on a throwaway database');
 const app = new PrismaClient();
+const admin = new PrismaClient({ datasourceUrl: process.env.ADMIN_DATABASE_URL });
 let passed = 0;
 function check(label: string, ok: boolean) { if (!ok) throw Error(`FAILED: ${label}`); passed += 1; console.log(`ok   ${label}`); }
 const fails = (work: Promise<unknown>) => work.then(() => false, () => true);
@@ -28,5 +29,18 @@ try {
   check('a foreign offer is unreachable', await fails(readOffer(app, bob.id, a.id, id)) && await fails(readOffer(app, bob.id, b.id, id)) && await fails(exportSchedule(app, bob.id, b.id, id, 'dqe')));
   check('the buyer view holds no cost', !JSON.stringify(await exportSchedule(app, alice.id, a.id, id, 'dqe')).toLowerCase().includes('cost'));
   check('the web role cannot rewrite a saved version', await fails(withCompanyScope(app, a.id, tx => tx.financialOfferVersion.updateMany({ data: { linesJson: '{}' } }))));
+
+  // Reviews and saves race on the same bid: whichever comes first, the approved content is the reviewed one.
+  const observation = await admin.tenderObservationVersion.create({ data: { identity: `i-${stamp}`, fingerprint: 'f', sourceId: 's', externalReference: 'r', provenance: 'demo', payloadJson: '{}', fetchedAt: new Date() } });
+  for (let round = 0; round < 20; round += 1) {
+    const bid = await withCompanyScope(app, a.id, tx => tx.bidDraft.create({ data: { companyId: a.id, observationId: observation.id, title: 'Race', createdBy: alice.id } }));
+    const offer = await createOffer(app, alice.id, { ...content, companyId: a.id, currency: 'GNF', bidDraftId: bid.id });
+    const [review, save] = await Promise.all([
+      withCompanyScope(app, a.id, tx => tx.bidDraft.updateMany({ where: { id: bid.id, stage: 'drafting', version: 2 }, data: { stage: 'in_review', version: { increment: 1 } } })),
+      saveOfferVersion(app, alice.id, { ...content, companyId: a.id, offerId: offer.id, expectedVersion: 1, bidDraftId: bid.id }).then(() => true, () => false),
+    ]);
+    if ((review.count === 1) === save) throw Error(`FAILED: review and save both ${save ? 'succeeded' : 'failed'}`);
+  }
+  check('20 races between a review request and a save: exactly one wins each time', true);
   console.log(`${passed} checks passed`);
-} finally { await app.$disconnect(); }
+} finally { await app.$disconnect(); await admin.$disconnect(); }

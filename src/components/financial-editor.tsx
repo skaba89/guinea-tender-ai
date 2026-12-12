@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { ErrorState, Panel } from '@/components/workspace-ui';
-import { apiDownload, apiSend, errorMessage } from '@/lib/api-client';
+import { api, errorMessage } from '@/lib/api-client';
+import { downloadFile } from '@/lib/file-transfer';
 import {
   amountToDecimal, calculateMargin, calculateOffer, CalculationError, currencyDecimals, formatAmount, normalizeDecimal,
   parseAmount, parseRate, priceForMargin, QUANTITY_DECIMALS, rateToText, type Currency, type OfferLine,
@@ -48,7 +49,8 @@ export function FinancialEditor({ companyId, finance, offer, onSaved, onVersion 
   onSaved: (offerId: string, message: string) => Promise<void>; onVersion: (version: number) => void;
 }) {
   const { can } = useCompany();
-  const canWrite = can('finance:write'), canApprove = can('bid:approve');
+  const frozen = offer?.bidDraft != null && offer.bidDraft.stage !== 'drafting';
+  const canWrite = can('finance:write') && !frozen, canApprove = can('bid:approve') && !frozen;
   const [title, setTitle] = useState(offer?.title ?? '');
   const [currency, setCurrency] = useState<Currency>(offer?.currency ?? 'GNF');
   const [bidDraftId, setBidDraftId] = useState(offer?.bidDraftId ?? '');
@@ -103,14 +105,14 @@ export function FinancialEditor({ companyId, finance, offer, onSaved, onVersion 
     if (!title.trim()) return setError('Donnez un intitulé à l’offre.');
     const content = { companyId, title: title.trim(), bidDraftId: bidDraftId || null, lines: result.lines, unitCosts: result.unitCosts, discountBasisPoints: result.offerDiscount, taxRuleIds };
     const answer = offer
-      ? await apiSend<{ id: string; version: number }>('POST', '/api/finance/offers/versions', { ...content, offerId: offer.id, expectedVersion: offer.currentVersion })
-      : await apiSend<{ id: string; version: number }>('POST', '/api/finance/offers', { ...content, currency });
+      ? await api<{ id: string; version: number }>('/api/finance/offers/versions', { method: 'POST', body: { ...content, offerId: offer.id, expectedVersion: offer.currentVersion } })
+      : await api<{ id: string; version: number }>('/api/finance/offers', { method: 'POST', body: { ...content, currency } });
     setDirty(false);
     await onSaved(answer.id, `Version ${answer.version} enregistrée.`);
   });
-  const exportFile = (kind: 'bpu' | 'dqe') => run(kind, () => apiDownload('/api/finance/offers/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ companyId, offerId: offer!.id, version: offer!.version, kind }) }));
+  const exportFile = (kind: 'bpu' | 'dqe') => run(kind, () => downloadFile('/api/finance/offers/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ companyId, offerId: offer!.id, version: offer!.version, kind }) }));
   const setStatus = (action: 'validate' | 'reopen') => run('status', async () => {
-    await apiSend('PATCH', '/api/finance/offers', { companyId, offerId: offer!.id, expectedVersion: offer!.version, action });
+    await api('/api/finance/offers', { method: 'PATCH', body: { companyId, offerId: offer!.id, expectedVersion: offer!.version, action } });
     await onSaved(offer!.id, action === 'validate' ? `Version ${offer!.version} validée.` : 'Offre remise en brouillon.');
   });
   const money = (minor: bigint) => formatAmount(minor, currency);
@@ -142,6 +144,7 @@ export function FinancialEditor({ companyId, finance, offer, onSaved, onVersion 
       {offer && dirty && <p className="text-sm text-amber-800">Modifications non enregistrées. Enregistrez une version avant d’exporter ou de valider.</p>}
       {!latest && <p className="rounded-md border bg-muted p-3 text-sm">Vous consultez la version {offer!.version}. L’enregistrer la reprend dans une nouvelle version {offer!.currentVersion + 1}.</p>}
 
+      {frozen && <p className="rounded-md border bg-muted p-3 text-sm">La candidature liée est en revue ou déjà approuvée : cette offre est figée. Renvoyez la candidature en rédaction pour la modifier.</p>}
       <fieldset disabled={busy !== '' || !canWrite} className="space-y-6">
         <div className="grid gap-4 sm:grid-cols-[1fr_8rem_1fr]">
           <div className="space-y-2"><Label htmlFor="offer-title">Intitulé de l’offre</Label><Input id="offer-title" maxLength={300} value={title} onChange={event => { setTitle(event.target.value); setDirty(true); }} /></div>
@@ -149,7 +152,7 @@ export function FinancialEditor({ companyId, finance, offer, onSaved, onVersion 
             <NativeSelect id="offer-currency" value={currency} disabled={offer !== null} onChange={event => setCurrency(event.target.value as Currency)}>{Object.keys(currencyDecimals).map(code => <option key={code}>{code}</option>)}</NativeSelect>
           </div>
           <div className="space-y-2"><Label htmlFor="offer-bid">Candidature liée (facultatif)</Label>
-            <NativeSelect id="offer-bid" value={bidDraftId} onChange={event => { setBidDraftId(event.target.value); setDirty(true); }}><option value="">Aucune</option>{finance.bids.map(bid => <option key={bid.id} value={bid.id}>{bid.title}</option>)}</NativeSelect>
+            <NativeSelect id="offer-bid" value={bidDraftId} onChange={event => { setBidDraftId(event.target.value); setDirty(true); }}><option value="">Aucune</option>{frozen && <option value={offer.bidDraftId!}>{offer.bidDraft!.title}</option>}{finance.bids.map(bid => <option key={bid.id} value={bid.id}>{bid.title}</option>)}</NativeSelect>
           </div>
         </div>
 
