@@ -2,12 +2,13 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import type { PrismaClient } from '@prisma/client';
 import { NextRequest } from 'next/server';
+import { POST as attach } from '../app/api/dao/analyses/attach/route';
 import { POST as remove } from '../app/api/dao/analyses/delete/route';
 import { GET as detail } from '../app/api/dao/analyses/detail/route';
 import { POST as review } from '../app/api/dao/analyses/review/route';
 import { GET as list, POST as upload } from '../app/api/dao/analyses/route';
 import { POST as step } from '../app/api/dao/analyses/step/route';
-import { analyseNextBatch, DaoAnalysisError, deleteAnalysis, pastePage, readPage, reviewRequirements, storeReadPages } from './dao-analysis';
+import { analyseNextBatch, attachAnalysis, DaoAnalysisError, deleteAnalysis, pastePage, readPage, reviewRequirements, storeReadPages } from './dao-analysis';
 import { GatewayError, type GatewayAnswer } from './dsig-gateway';
 import { withCompanyScope } from './tenant-scope';
 import { openTestDatabase } from '../test-support/database';
@@ -210,6 +211,33 @@ test('requirements are frozen with the bid they belong to', async () => {
   expect((await admin.bidDraft.findUniqueOrThrow({ where: { id: draft.id } })).version).toBe(before.version + 1);
 });
 
+test('an analysis received without a bid is attached once, to a bid of the company still being written', async () => {
+  const notice = await admin.tenderObservationVersion.create({ data: { identity: crypto.randomUUID(), fingerprint: 'f', sourceId: 's', externalReference: 'r', provenance: 'demo', payloadJson: '{}', fetchedAt: new Date() } });
+  const bid = (companyId: string, stage = 'drafting') => admin.bidDraft.create({ data: { companyId, observationId: notice.id, title: 'Dossier', createdBy: 'alice', stage } });
+  const [target, second, reviewed, approved, foreign] = [await bid(own), await bid(own), await bid(own, 'in_review'), await bid(own, 'approved'), await bid(other)];
+  const stored = await store([page(1, 'Le candidat doit signer.')]);
+  const to = (bidDraftId: string, revision = stored.revision, companyId = own) => withCompanyScope(db, companyId, tx => attachAnalysis(tx, { companyId, userId: 'bob', id: stored.id, revision, bidDraftId }));
+
+  expect(await code(to(foreign.id))).toBe('draft_not_found');
+  expect(await code(to(foreign.id, stored.revision, other))).toBe('not_found');
+  expect(await code(to(reviewed.id))).toBe('draft_locked');
+  expect(await code(to(approved.id))).toBe('draft_locked');
+  expect(await code(to(target.id, stored.revision - 1))).toBe('conflict');
+  expect((await admin.daoAnalysis.findUniqueOrThrow({ where: { id: stored.id } })).bidDraftId).toBeNull();
+  expect(await admin.auditEvent.count({ where: { entityId: stored.id, action: 'dao.attached' } })).toBe(0);
+
+  const results = await Promise.all([code(to(target.id)), code(to(target.id))]);
+  expect(results.sort()).toEqual(['accepted', 'already_attached']);
+  // Neither moved nor attached again, even with the current revision.
+  for (const id of [target.id, second.id]) expect(await code(to(id, stored.revision + 1))).toBe('already_attached');
+  const row = await admin.daoAnalysis.findUniqueOrThrow({ where: { id: stored.id } });
+  expect(row.bidDraftId).toBe(target.id);
+  // An approval prepared from an earlier reading of the bid no longer applies.
+  expect((await admin.bidDraft.findUniqueOrThrow({ where: { id: target.id } })).version).toBe(target.version + 1);
+  const events = await admin.auditEvent.findMany({ where: { entityId: stored.id, action: 'dao.attached' } });
+  expect(events.map(event => [event.companyId, event.actorId])).toEqual([[own, 'bob']]);
+});
+
 test('another company sees, analyses and deletes nothing', async () => {
   const stored = await store([page(1, 'Le candidat doit signer.')]);
   expect(await code(analyseNextBatch(db, { companyId: other, userId: 'carol', id: stored.id }, { useModel: false }))).toBe('not_found');
@@ -222,7 +250,7 @@ test('routes refuse a foreign origin and a missing session before any work', asy
   process.env.APP_ORIGIN = 'https://app.invalid';
   const request = (path: string, origin?: string) => new NextRequest(`https://app.invalid/api/dao/analyses${path}`, origin ? { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' } : {});
   try {
-    for (const route of [upload, step, review, remove]) {
+    for (const route of [upload, step, review, remove, attach]) {
       const refused = await route(request('', 'https://other.invalid'));
       expect(refused.status).toBe(403);
       expect(refused.headers.get('cache-control')).toBe('no-store');
