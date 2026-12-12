@@ -2,7 +2,7 @@ import type { CompanyProfile } from './company-profile';
 import type { TenderObservation } from './tender-observation';
 const terms=(s:string)=>new Set(s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>=3));
 export function rankOpportunities(profile:CompanyProfile,observations:readonly TenderObservation[],now:Date){
- if(!Number.isFinite(now.getTime())||observations.length>5000)throw new Error('Invalid ranking input');
+ if(!Number.isFinite(now.getTime())||observations.length>20_000)throw new Error('Invalid ranking input');
  const skills=terms([...profile.sectors,...profile.skills].join(' '));
  return observations.map(t=>{
  const matched=[...terms(t.title)].filter(w=>skills.has(w));

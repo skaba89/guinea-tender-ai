@@ -13,7 +13,7 @@ bun scripts/collect-publishers.ts            # --resume : seulement les pays non
 |---|---|
 | `ENABLE_PUBLISHER_COLLECTION` | `true`, sinon la commande refuse de partir |
 | `APPROVED_PUBLISHER_SOURCES` | sources retenues par l'exploitant, parmi celles autorisées dans `docs/SOURCE_GOVERNANCE.md` |
-| `COLLECTION_COUNTRIES` | `GN` par défaut ; aussi `GW`, `SN`, `ML`, `SL`, `LR`, `CI` |
+| `COLLECTION_COUNTRIES` | par défaut les 14 pays suivis : `GN`, `GW`, `SN`, `ML`, `SL`, `LR`, `CI`, `GM`, `BF`, `BJ`, `TG`, `NE`, `MR`, `GH` ; une liste séparée par des virgules en retient une partie |
 | `WORKER_DATABASE_URL` | rôle `tender360_worker` ; le rôle web n'a pas le droit d'écrire un avis |
 
 Le service est fourni désactivé : l'installer et l'activer est une décision d'exploitation.
@@ -31,3 +31,7 @@ Le service est fourni désactivé : l'installer et l'activer est une décision d
 `created` nouvel avis · `modified` nouvelle version · `unchanged` revu à l'identique · `expired` ouvert devenu clos · `cancelled` annulé par la source · `withdrawn` ouvert et disparu de la source · `skipped` ligne refusée (sans intitulé, doublon, autre pays).
 
 Une réponse qui contient moins de la moitié des avis déjà connus est refusée (`incomplete`), pour ne pas retirer à tort une partie du marché.
+
+## Volume
+
+La page lit une copie en mémoire du catalogue, refaite après chaque collecte. Au-delà de 20 000 avis, les avis vus le moins récemment ne sont plus proposés et la page l'indique ; rien n'est supprimé de la base.
