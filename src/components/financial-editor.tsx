@@ -37,6 +37,7 @@ function readRows(rows: Row[], currency: Currency) {
     const quantity = normalizeDecimal(row.quantity, QUANTITY_DECIMALS), unitPriceMinor = parseAmount(row.price, currency), discount = parseRate(row.discount.trim() || '0'), cost = row.cost.trim() ? parseAmount(row.cost, currency) : undefined;
     const problem = !row.designation.trim() ? 'Désignation manquante.' : !row.unit.trim() ? 'Unité manquante.'
       : quantity === null || quantity === '0' ? 'Quantité invalide : nombre positif, six décimales au plus.'
+      : !row.price.trim() ? 'Prix unitaire à saisir.'
       : unitPriceMinor === null ? `Prix unitaire invalide${currencyDecimals[currency] ? '' : ` : le ${currency} n’a pas de décimales`}.`
       : discount === null ? 'Remise invalide (0 à 100 %).' : cost === null ? 'Coût interne invalide.' : null;
     if (problem) { problems.set(row.id, problem); continue; }
