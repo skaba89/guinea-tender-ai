@@ -77,3 +77,11 @@ jobs:
         run: |
           bunx prisma generate --schema prisma/postgres/schema.prisma
           RLS_TEST_DISPOSABLE_DATABASE=true bun scripts/test-rls-runtime.ts
+      - name: Memoir, requirements, financial offers and vault as the restricted role
+        env:
+          RLS_TEST_DISPOSABLE_DATABASE: 'true'
+        run: |
+          bun scripts/test-memoir-runtime.ts
+          bun scripts/test-finance-postgres.ts
+          export VAULT_STORAGE_ROOT="$RUNNER_TEMP/vault" VAULT_KEYS="ci:$(openssl rand -hex 32)" VAULT_CURRENT_KEY=ci
+          bun scripts/test-vault-postgres.ts

@@ -9,7 +9,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { EmptyState, ErrorState, LoadingState, Panel } from '@/components/workspace-ui';
-import { ApiError, fetchJson } from '@/lib/fetch-json';
+import { ApiError, api } from '@/lib/api-client';
 import { stageLabels } from '@/lib/labels';
 import { workspaceHref, workspacePageExists } from '@/lib/workspace-navigation';
 
@@ -23,14 +23,14 @@ export function DraftPanel() {
   const [editing, setEditing] = useState('');
   const { data, isPending, isError, refetch } = useQuery({
     queryKey: ['drafts', companyId], enabled: !!companyId,
-    queryFn: () => fetchJson<Draft[]>(`/api/bids/drafts?companyId=${encodeURIComponent(companyId)}`),
+    queryFn: () => api<Draft[]>(`/api/bids/drafts?companyId=${encodeURIComponent(companyId)}`),
   });
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: ['drafts', companyId] });
     void queryClient.invalidateQueries({ queryKey: ['cockpit', companyId] });
   };
   const review = useMutation({
-    mutationFn: ({ draft }: { draft: Draft }) => fetchJson('/api/bids/review', { method: 'POST', body: { companyId, draftId: draft.id, action: 'request_review', expectedVersion: draft.version } }),
+    mutationFn: ({ draft }: { draft: Draft }) => api('/api/bids/review', { method: 'POST', body: { companyId, draftId: draft.id, action: 'request_review', expectedVersion: draft.version } }),
     onSuccess: refresh,
     onError: error => {
       const status = error instanceof ApiError ? error.status : 0;
@@ -39,7 +39,7 @@ export function DraftPanel() {
     },
   });
   const rename = useMutation({
-    mutationFn: ({ draft, title }: { draft: Draft; title: string }) => fetchJson('/api/bids/sync-title', { method: 'POST', body: { companyId, draftId: draft.id, title, baseUpdatedAt: draft.updatedAt } }),
+    mutationFn: ({ draft, title }: { draft: Draft; title: string }) => api('/api/bids/sync-title', { method: 'POST', body: { companyId, draftId: draft.id, title, baseUpdatedAt: draft.updatedAt } }),
     onSuccess: () => { setEditing(''); refresh(); },
     onError: error => toast.error(error instanceof ApiError && error.status === 409 ? 'Quelqu’un a modifié cette candidature. Rechargez la liste avant de recommencer.' : 'Titre non enregistré. Réessayez.'),
   });

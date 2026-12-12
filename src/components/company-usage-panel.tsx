@@ -2,7 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCompany } from '@/components/company-context';
 import { ErrorState, LoadingState, Panel } from '@/components/workspace-ui';
-import { fetchJson } from '@/lib/fetch-json';
+import { api } from '@/lib/api-client';
 
 type Usage = { month: string; active: boolean; plan: string | null; status: string; validUntil: string | null; features: { feature: string; used: number; limit: number; remaining: number }[] };
 const planLabels: Record<string, string> = { starter: 'Starter', business: 'Business', enterprise: 'Enterprise' };
@@ -12,7 +12,7 @@ export function CompanyUsagePanel() {
   const { companyId } = useCompany();
   const { data: usage, isPending, isError, refetch } = useQuery({
     queryKey: ['usage', companyId], enabled: !!companyId,
-    queryFn: () => fetchJson<Usage>(`/api/companies/usage?companyId=${encodeURIComponent(companyId)}`),
+    queryFn: () => api<Usage>(`/api/companies/usage?companyId=${encodeURIComponent(companyId)}`),
   });
   return (
     <Panel title="Abonnement">
