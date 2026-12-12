@@ -54,3 +54,6 @@ server.log
 /skills/
 # Generated from prisma/schema.prisma by scripts/pg-schema.sh
 /prisma/postgres/schema.prisma
+# End-to-end tests
+/test-results/
+/playwright-report/
