@@ -47,3 +47,13 @@ test('a double click opens one invoice, at the configured price, without touchin
   const later = new Date(Date.now() + 11 * 86400000);
   expect((await requestRenewal(database.db, ids.owner, input, later)).status).toBe('open');
 });
+
+test('a suspended subscription, or another running plan, is settled with a person', async () => {
+  process.env.BILLING_PRICES_JSON = prices;
+  const validUntil = new Date(Date.now() + 86400000), where = { companyId: ids.companyId };
+  await database.admin.companySubscription.create({ data: { ...where, plan: 'starter', status: 'active', validUntil } });
+  await expect(requestRenewal(database.db, ids.owner, { ...where, plan: 'business', months: 1 })).rejects.toThrow('changement de formule');
+  await database.admin.companySubscription.update({ where, data: { status: 'suspended' } });
+  await expect(requestRenewal(database.db, ids.owner, { ...where, plan: 'starter', months: 12 })).rejects.toThrow('suspendu');
+  await database.admin.companySubscription.delete({ where });
+});

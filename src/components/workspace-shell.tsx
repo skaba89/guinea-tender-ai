@@ -50,7 +50,6 @@ function WorkspaceSidebar({ userName }: { userName: string }) {
           })}
         </SidebarContent>
         <SidebarFooter className="border-t border-sidebar-border px-4 py-3">
-          <OfflineSyncIndicator />
           <p className="truncate text-sm" title={userName}>{userName}</p>
         </SidebarFooter>
       </nav>
@@ -133,6 +132,7 @@ export function WorkspaceShell({ companies, initialCompanyId, userName, children
             <div className="min-w-0 flex-1"><CompanySelect /></div>
             <LogoutButton />
           </header>
+          <OfflineSyncIndicator />
           <CompanyPage>{children}</CompanyPage>
         </div>
       </SidebarProvider>

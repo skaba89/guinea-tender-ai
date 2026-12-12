@@ -12,6 +12,8 @@ const answers = {
   quote_not_found: [422, 'Cette citation ne figure pas mot pour mot dans la page indiquée.'],
   evidence_not_found: [422, 'Ce justificatif n’est plus disponible ou n’est plus approuvé.'],
   not_validated: [422, 'Validez d’abord l’exigence avant d’indiquer votre conformité.'],
+  read_automatically: [409, 'Ce dossier a été lu automatiquement : ses pages ne se remplacent pas.'],
+  page_reviewed: [409, 'Vous avez déjà validé ou écarté des exigences de cette page. Revenez sur ces décisions pour remplacer son texte.'],
   busy: [409, 'Une analyse est déjà en cours sur ce document.'],
 } as const;
 
