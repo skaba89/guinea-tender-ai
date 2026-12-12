@@ -3,7 +3,7 @@ import { readdirSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { totpCode } from '../src/lib/totp';
 
-export type Role = 'owner' | 'approver' | 'member' | 'viewer' | 'other' | 'newcomer';
+export type Role = 'owner' | 'approver' | 'member' | 'viewer' | 'other' | 'newcomer' | 'changer';
 type Seed = { accounts: Record<Role, { email: string; password: string; totpSecretHex: string; userId: string }>; companies: { main: string; second: string; other: string } };
 const file = process.env.E2E_ACCOUNTS_FILE;
 if (!file) throw Error('E2E_ACCOUNTS_FILE required: run e2e/seed.ts first');
