@@ -1,5 +1,6 @@
 import {tenderObservationSchema} from './tender-observation';
 import type {PrismaClient} from '@prisma/client';
+import {withCompanyScope} from './tenant-scope';
 import {z} from 'zod';
 import {authorizeCompany} from './company-authorization';
 const input=z.object({companyId:z.string().trim().min(1).max(200),title:z.string().trim().min(1).max(500),observationId:z.string().trim().min(1).max(200)}).strict();
@@ -12,9 +13,9 @@ export async function createBidDraft(db:PrismaClient,userId:string,raw:unknown){
  const latest=await db.tenderObservationVersion.findFirst({where:{identity:notice.identity,provenance:'verified_source'},orderBy:[{fetchedAt:'desc'},{id:'desc'}],select:{id:true}});
  let parsed;try{parsed=tenderObservationSchema.parse(JSON.parse(notice.payloadJson))}catch{throw new NoticeUnavailableError('Invalid notice')}
  if(latest?.id!==notice.id||parsed.provenance!=='verified_source'||parsed.status!=='open'||!parsed.deadlineAt||Date.parse(parsed.deadlineAt)<=Date.now())throw new NoticeUnavailableError('Notice not currently open');
- return db.bidDraft.create({data:{...data,createdBy:userId}});
+ return withCompanyScope(db,data.companyId,tx=>tx.bidDraft.create({data:{...data,createdBy:userId}}));
 }
 export async function listBidDrafts(db:PrismaClient,userId:string,companyId:string){
  if(!await authorizeCompany(db,userId,companyId,'company:read'))throw Error('Forbidden');
- return db.bidDraft.findMany({where:{companyId},orderBy:{updatedAt:'desc'},take:100});
+ return withCompanyScope(db,companyId,tx=>tx.bidDraft.findMany({where:{companyId},orderBy:{updatedAt:'desc'},take:100}));
 }

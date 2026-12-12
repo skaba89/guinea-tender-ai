@@ -42,3 +42,40 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/rls/pilot-bids-test.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/rls/pilot-billing.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/rls/pilot-billing-test.sql
+  application-role:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: tender_ci
+          POSTGRES_PASSWORD: disposable_ci_only
+          POSTGRES_DB: tender_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U tender_ci -d tender_ci"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ADMIN_DATABASE_URL: postgresql://tender_ci:disposable_ci_only@localhost:5432/tender_ci
+      DATABASE_URL: postgresql://tender360_web:app_ci_only@localhost:5432/tender_ci
+      WORKER_DATABASE_URL: postgresql://tender360_jobs:worker_ci_only@localhost:5432/tender_ci
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.3.4'
+      - run: bun install --frozen-lockfile
+      - name: Apply the versioned migrations and check for drift
+        run: |
+          scripts/pg-schema.sh
+          DATABASE_URL="$ADMIN_DATABASE_URL" bunx prisma migrate deploy --schema prisma/postgres/schema.prisma
+          DATABASE_URL="$ADMIN_DATABASE_URL" bunx prisma migrate diff --from-schema-datasource prisma/postgres/schema.prisma --to-schema-datamodel prisma/postgres/schema.prisma --exit-code
+          psql "$ADMIN_DATABASE_URL" -v app_password=app_ci_only -v worker_password=worker_ci_only -f scripts/create-runtime-roles.sql
+      - name: Run the application code as the restricted role
+        run: |
+          bunx prisma generate --schema prisma/postgres/schema.prisma
+          RLS_TEST_DISPOSABLE_DATABASE=true bun scripts/test-rls-runtime.ts

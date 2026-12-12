@@ -1,3 +1,4 @@
+import {withCompanyScope} from './tenant-scope';
 import type { PrismaClient } from '@prisma/client';
 const words=(s:string)=>[...new Set(s.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w=>w.length>=3))];
 export function rankKnowledge<T extends {id:string;title:string;text:string}>(query:string,items:readonly T[],limit=10){
@@ -8,6 +9,6 @@ export function rankKnowledge<T extends {id:string;title:string;text:string}>(qu
 // Caller must authorize company access. Bounded lexical baseline, not vector RAG.
 export async function searchApprovedKnowledge(db:PrismaClient,companyId:string,query:string,limit=10){
  if(!companyId.trim())throw new Error('Missing company');
- const items=await db.knowledgeContent.findMany({where:{companyId,approved:true},select:{id:true,title:true,text:true},orderBy:{id:'asc'},take:500});
+ const items=await withCompanyScope(db,companyId,tx=>tx.knowledgeContent.findMany({where:{companyId,approved:true},select:{id:true,title:true,text:true},orderBy:{id:'asc'},take:500}));
  return rankKnowledge(query,items,limit);
 }
