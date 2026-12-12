@@ -60,7 +60,7 @@ Une tâche ponctuelle (`migrate`, `accounts`, `collect`) ajoute 384 Mio au plus,
 | Base après collecte de 409 avis réels | 51 Mo |
 | Une sauvegarde (base et coffre presque vide) | 0,24 Mo, 0,5 s |
 
-`postgres:16` s'ajoute (667 Mo) s'il n'est pas déjà sur le serveur. Prévoyez 3 Go libres pour l'installation et autant pour garder la version précédente, nécessaire à `rollback`.
+`postgres:16` s'ajoute (667 Mo) s'il n'est pas déjà sur le serveur. Prévoyez 3 Go libres pour l'installation, et jusqu'à autant pour garder la version précédente, nécessaire à `rollback` (moins si les dépendances n'ont pas changé).
 
 ### Modèle d'IA local
 
@@ -71,7 +71,7 @@ Il n'est pas installé avec la démonstration. Mesuré le 12/12 sur un serveur p
 | Sans modèle (retenue) | 0,33 Gio |
 | Avec Ollama et la Gateway en permanence | 2,0 Gio |
 
-Si la marge du serveur est inférieure à 4 Gio, n'exécutez pas le modèle en permanence. L'analyse d'un DAO est enregistrée en base : lancez-la avant la présentation, puis arrêtez Ollama. Les exigences, leurs pages et leur validation restent disponibles.
+Si la marge du serveur est inférieure à 4 Gio, n'exécutez pas le modèle en permanence. Avec l'analyse des DAO de #257, les résultats sont enregistrés en base : lancez-la avant la présentation, puis arrêtez Ollama. Les exigences, leurs pages et leur validation restent disponibles.
 
 ## Tentatives de connexion
 
