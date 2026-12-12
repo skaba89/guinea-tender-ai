@@ -32,7 +32,7 @@ test.describe('the member of the other company', () => {
   test.use({ storageState: session('other') });
   test('sees only their own draft', async ({ page }) => {
     await page.goto('/workspace');
-    await expect(page.getByText('[Fictif] Dossier confidentiel de Bêta')).toBeVisible();
-    await expect(page.getByText('Réseau informatique du ministère, lot 1')).toHaveCount(0);
+    await expect(page.getByText('[Fictif] Dossier confidentiel de Bêta', { exact: true })).toBeVisible();
+    await expect(page.getByText(/Réseau informatique du ministère, lot 1/)).toHaveCount(0);
   });
 });
